@@ -5,6 +5,12 @@ export const siteUrl = "https://sorus.frondruntime.dev";
 export const siteDescription =
   "Sorus — reactive state that’s hard to get wrong. Synchronous state for domain models, built so the usual state bugs cannot happen and the rest fail where you, or your agent, can see them.";
 export const projectRepositoryUrl = "https://github.com/frondruntime/sorus";
+/**
+ * The site's search endpoint for agents (Context7 Ask), with its site key. The head tag, the
+ * hidden note, the agent files' Search section, and the `Link` header in `vercel.json` all come
+ * from it (`@frondruntime/site-kit/agent-search`).
+ */
+export const search = "https://context7.com/api/v2/ask?siteKey=ask_185945cf60d90251a240073c";
 
 /** What every page's head says about the site (`BaseLayout` in `@frondruntime/site-kit`). */
 export const site: SiteIdentity = {
@@ -33,6 +39,7 @@ export const site: SiteIdentity = {
     url: "https://frondruntime.dev",
     profile: "https://github.com/frondruntime",
   },
+  search,
 };
 
 /** What `/llms.txt`, `/llms-full.txt`, and each page's Markdown copy say about the site. */

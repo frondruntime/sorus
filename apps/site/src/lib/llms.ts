@@ -6,7 +6,14 @@
 import { getCollection } from "astro:content";
 import * as llms from "@frondruntime/site-kit/llms";
 import { sidebar } from "../config/sidebar";
-import { llmsFullIntro, llmsIntro, siteDescription, siteName, siteUrl } from "./siteMetadata";
+import {
+  llmsFullIntro,
+  llmsIntro,
+  search,
+  siteDescription,
+  siteName,
+  siteUrl,
+} from "./siteMetadata";
 
 export { markdownResponse, textResponse } from "@frondruntime/site-kit/llms";
 
@@ -17,6 +24,7 @@ const site: llms.LlmsSite = {
   intro: llmsIntro,
   fullIntro: llmsFullIntro,
   sidebar,
+  search,
 };
 
 export const renderMarkdownPages = async () =>
