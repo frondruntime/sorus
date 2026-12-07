@@ -4,7 +4,12 @@
   "headers": [
     {
       "source": "/(.*)",
-      "headers": [{ "key": "Link", "value": "</llms.txt>; rel=\"describedby\"" }]
+      "headers": [
+        {
+          "key": "Link",
+          "value": "</llms.txt>; rel=\"describedby\", <https://context7.com/api/v2/ask?siteKey=ask_185945cf60d90251a240073c>; rel=\"search\"; type=\"text/plain\"; title=\"Search sorus.frondruntime.dev\""
+        }
+      ]
     },
     {
       "source": "/docs/(.*)\\.md",
