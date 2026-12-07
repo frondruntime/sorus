@@ -89,7 +89,7 @@
       "dependencies": {
         "@astrojs/check": "0.9.12",
         "@astrojs/markdown-remark": "7.3.4",
-        "@frondruntime/site-kit": "github:frondruntime/site-kit#4cdc026e9b6dc58ccce287ad7ff785d8bf402517",
+        "@frondruntime/site-kit": "github:frondruntime/site-kit#1a50531d6f9e2e3d1f9f1b3f8d0090d0b363ee2b",
         "@frondruntime/sorus": "workspace:*",
         "astro": "7.4.2",
         "ogl": "1.0.11",
@@ -517,7 +517,7 @@
 
     "@expo/xcpretty": ["@expo/xcpretty@4.4.7", "", { "dependencies": { "@babel/code-frame": "^7.20.0", "chalk": "^4.1.0", "js-yaml": "^4.1.0" }, "bin": { "excpretty": "build/cli.js" } }, "sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg=="],
 
-    "@frondruntime/site-kit": ["@frondruntime/site-kit@github:frondruntime/site-kit#4cdc026", { "dependencies": { "@astrojs/markdown-remark": "7.3.4", "@vercel/analytics": "2.0.1", "@vercel/speed-insights": "2.0.0", "beautiful-mermaid": "1.1.3", "unist-util-visit": "5.2.0", "vfile": "6.0.3" }, "peerDependencies": { "astro": "7.4.2" } }, "frondruntime-site-kit-4cdc026", "sha512-QDvqdprBFlArow5v+uxIglPLidYK119jcn9TACEcea3giFPGh1Zzs+Oc6pkHIuUqUo6vs6Ppq7fz/y+Ex4MFYg=="],
+    "@frondruntime/site-kit": ["@frondruntime/site-kit@github:frondruntime/site-kit#1a50531", { "dependencies": { "@astrojs/markdown-remark": "7.3.4", "@vercel/analytics": "2.0.1", "@vercel/speed-insights": "2.0.0", "beautiful-mermaid": "1.1.3", "unist-util-visit": "5.2.0", "vfile": "6.0.3" }, "peerDependencies": { "astro": "7.4.2" } }, "frondruntime-site-kit-1a50531", "sha512-IdThbGLAkfh/pKQmT9ShGTpLw8TeydCPvBCOsKCCaZEkmPX3WiyJdmtaE8AXVq9HaOF4Pq27+IRRx9MxfRBmGQ=="],
 
     "@frondruntime/sorus": ["@frondruntime/sorus@workspace:packages/sorus"],
 

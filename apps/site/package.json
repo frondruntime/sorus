@@ -14,7 +14,7 @@
     "@astrojs/check": "0.9.12",
     "@astrojs/markdown-remark": "7.3.4",
     "@frondruntime/sorus": "workspace:*",
-    "@frondruntime/site-kit": "github:frondruntime/site-kit#4cdc026e9b6dc58ccce287ad7ff785d8bf402517",
+    "@frondruntime/site-kit": "github:frondruntime/site-kit#1a50531d6f9e2e3d1f9f1b3f8d0090d0b363ee2b",
     "astro": "7.4.2",
     "ogl": "1.0.11",
     "reactive-framework-test-suite": "0.2.0",
