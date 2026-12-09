@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-form-react",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "React hooks for sorus-form: useForm, useField, usePartState, useSubmit, and a form provider.",
   "license": "MIT",
   "author": {
@@ -53,9 +53,9 @@
     "typecheck": "bunx tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@frondruntime/sorus": "^0.3.1",
-    "@frondruntime/sorus-form": "0.1.0-alpha.0",
-    "@frondruntime/sorus-react": "^0.3.1",
+    "@frondruntime/sorus": "^0.3.2",
+    "@frondruntime/sorus-form": "0.1.0-alpha.1",
+    "@frondruntime/sorus-react": "^0.3.2",
     "effect": "^4.1.0",
     "react": ">=19"
   },

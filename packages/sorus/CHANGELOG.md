@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.2](https://github.com/frondruntime/sorus/compare/sorus-v0.3.1...sorus-v0.3.2) (2026-12-09)
+
+
+### Documentation
+
+* **sorus-form:** publish the forms, their docs page, and the sorus-forms skill ([#30](https://github.com/frondruntime/sorus/issues/30)) ([b9e4bdd](https://github.com/frondruntime/sorus/commit/b9e4bdd8e2de38d9d617eabe5ae3032bec3b4dec))
+* **sorus:** point agents at the TypeScript source each package ships ([#34](https://github.com/frondruntime/sorus/issues/34)) ([5bc3457](https://github.com/frondruntime/sorus/commit/5bc3457abfeb799a8c067e1908c98f7dbad71107))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from 0.3.1 to 0.3.2
+  * devDependencies
+    * @frondruntime/sorus-core bumped to 0.3.2
+
 ## [0.3.1](https://github.com/frondruntime/sorus/compare/sorus-v0.3.0...sorus-v0.3.1) (2026-12-01)
 
 

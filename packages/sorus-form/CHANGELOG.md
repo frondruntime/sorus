@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.0-alpha.1](https://github.com/frondruntime/sorus/compare/sorus-form-v0.1.0-alpha.0...sorus-form-v0.1.0-alpha.1) (2026-12-09)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from ^0.3.1 to ^0.3.2
+  * devDependencies
+    * @frondruntime/sorus bumped to 0.3.2
+    * @frondruntime/sorus-core bumped to 0.3.2
+  * peerDependencies
+    * @frondruntime/sorus bumped from ^0.3.1 to ^0.3.2
+
 ## 0.1.0-alpha.0 (2026-12-03)
 
 

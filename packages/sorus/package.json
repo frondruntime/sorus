@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Glitch-free reactive state: boxes, computed values, keyed collections, and updates.",
   "license": "MIT",
   "author": {
@@ -76,7 +76,7 @@
     "bench:hermes-changes": "bun --conditions=source bench/hermes-changes.ts"
   },
   "dependencies": {
-    "@frondruntime/sorus-core": "0.3.1"
+    "@frondruntime/sorus-core": "0.3.2"
   },
   "devDependencies": {
     "@frondruntime/sorus-core": "workspace:*",

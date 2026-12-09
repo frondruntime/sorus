@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.3.2](https://github.com/frondruntime/sorus/compare/sorus-react-v0.3.1...sorus-react-v0.3.2) (2026-12-09)
+
+
+### Miscellaneous Chores
+
+* **sorus-react:** Synchronize sorus versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from 0.3.1 to 0.3.2
+  * devDependencies
+    * @frondruntime/sorus bumped to 0.3.2
+    * @frondruntime/sorus-core bumped to 0.3.2
+    * @frondruntime/sorus-effect bumped to 0.3.2
+  * peerDependencies
+    * @frondruntime/sorus bumped from 0.3.1 to 0.3.2
+
 ## [0.3.1](https://github.com/frondruntime/sorus/compare/sorus-react-v0.3.0...sorus-react-v0.3.1) (2026-12-01)
 
 
