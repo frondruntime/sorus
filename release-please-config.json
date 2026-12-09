@@ -4,25 +4,34 @@
   "initial-version": "0.0.1",
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "chore", "section": "Miscellaneous Chores", "hidden": true },
+    { "type": "style", "section": "Styles", "hidden": true },
+    { "type": "refactor", "section": "Code Refactoring", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "build", "section": "Build System", "hidden": true },
+    { "type": "ci", "section": "Continuous Integration", "hidden": true }
+  ],
   "packages": {
     "packages/sorus-core": {
       "package-name": "@frondruntime/sorus-core",
-      "release-as": "0.3.2",
       "component": "sorus-core"
     },
     "packages/sorus": {
       "package-name": "@frondruntime/sorus",
-      "release-as": "0.3.2",
       "component": "sorus"
     },
     "packages/sorus-effect": {
       "package-name": "@frondruntime/sorus-effect",
-      "release-as": "0.3.2",
       "component": "sorus-effect"
     },
     "packages/sorus-react": {
       "package-name": "@frondruntime/sorus-react",
-      "release-as": "0.3.2",
       "component": "sorus-react"
     },
     "packages/sorus-form": {
