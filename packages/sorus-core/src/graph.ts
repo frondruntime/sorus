@@ -2,7 +2,7 @@
  * Sorus's reactive graph: cells, derived values, watches, and reactions,
  * joined by edge objects that a rerun reuses in place. Walks are iterative
  * and the hot paths are free functions, and every feature a cached read
- * does not need stays off its path. `docs/design.md` describes the design.
+ * does not need stays off its path.
  *
  * Invariants the code relies on:
  *
@@ -2800,7 +2800,7 @@ export class Capture {
    * change of what it stands for shows at the walk that links it,
    * `Reaction.follow` or `Reaction.activate`, which reports it as a change;
    * while a reaction follows it, the atom is observed and no longer
-   * volatile. A stated limit of the core API (an edge, ruling 67):
+   * volatile. A stated limit of the core API:
    * `changed` sees writes, not an unobserved atom's outside value;
    * `Reaction.follow` or `Reaction.activate` decide that.
    */

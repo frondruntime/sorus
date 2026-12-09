@@ -16,6 +16,12 @@ mind while writing code.
 The same rules, split by task, install as agent skills with
 `npx skills add frondruntime/sorus`.
 
+Every published Sorus package ships its TypeScript source. Where these
+rules and the docs leave a question open, read it at
+`node_modules/@frondruntime/<package>/src`, such as
+`node_modules/@frondruntime/sorus/src`, whose comments give the reason for
+each choice.
+
 ## Where each call lives
 
 Every call is a member of one of the modules below, a property of the

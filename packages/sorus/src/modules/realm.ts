@@ -1,7 +1,7 @@
 /**
  * `Realm`: a realm's module, `Realm.make(options)` and the functions that
- * take a realm first. The module and its type share the name
- * (ruling 62 of `docs/api.md`, rule 1).
+ * take a realm first. The module and its type share the name, so one
+ * import names both the functions and the type.
  */
 import {
   autorun,

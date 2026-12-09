@@ -19,6 +19,10 @@ npx skills add frondruntime/sorus
 - `node_modules/@frondruntime/sorus/AGENTS.md` wins where it and a skill
   differ: it ships with the installed version, and the skills install from the
   repository.
+- Every published Sorus package ships its TypeScript source. Where a skill
+  and the docs leave a question open, the agent reads
+  `node_modules/@frondruntime/<package>/src`, whose comments give the reason
+  for each choice.
 - An agent without skills reads `/llms.txt`, which links each page's Markdown
   with its description, or `/llms-full.txt`, every page in one file.
 

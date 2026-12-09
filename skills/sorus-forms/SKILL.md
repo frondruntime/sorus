@@ -117,4 +117,4 @@ Open a file under `references/` when its condition holds.
 - `sorus-with-effect`: a schema-checked box or model the form's submit writes to.
 - `sorus-testing-and-errors`: a test of a form's model.
 
-`node_modules/@frondruntime/sorus/AGENTS.md` is the same text at the installed version and wins where it differs.
+`node_modules/@frondruntime/sorus/AGENTS.md` is the same text at the installed version and wins where it differs. Where it and the docs leave a question open, read the TypeScript source every published Sorus package ships, at `node_modules/@frondruntime/<package>/src`: its comments give the reason for each choice.

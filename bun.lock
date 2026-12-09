@@ -18,6 +18,7 @@
       "dependencies": {
         "@frondruntime/sorus": "workspace:*",
         "@frondruntime/sorus-effect": "workspace:*",
+        "@frondruntime/sorus-form": "workspace:*",
         "@frondruntime/sorus-react": "workspace:*",
         "effect": "4.1.0",
         "react": "19.3.1",

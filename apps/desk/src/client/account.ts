@@ -1,8 +1,8 @@
-import { Box, Computed, Realm } from "@frondruntime/sorus";
+import { Box, Realm } from "@frondruntime/sorus";
 import { Collection, Model } from "@frondruntime/sorus-effect";
-import { Effect, Schema } from "effect";
+import { Form, type Issue } from "@frondruntime/sorus-form";
+import { Effect, Schema, SchemaTransformation } from "effect";
 import type { Transport } from "../transport.ts";
-import { FormField } from "./form-field.ts";
 import { Amount, type Diagnostic, object } from "./order-data.ts";
 import { symbols } from "./wire.ts";
 
@@ -88,7 +88,7 @@ export class Account extends Model.Class {
     });
   }
   open() {
-    const form = new AccountForm(this.realm, this, this.transport);
+    const form = AccountForm.make(this.realm, { account: this, transport: this.transport });
     Realm.update(this.realm, (_read, write) => write(this.$form, form));
     return form;
   }
@@ -102,79 +102,109 @@ export class Account extends Model.Class {
     super(realm);
   }
 }
-export class AccountForm extends Model.Class {
-  readonly displayName;
-  readonly defaultNotionals;
-  readonly confirmationThreshold;
-  readonly $pending = Box.make(this.realm, false);
-  readonly $message = Box.make<string | null>(this.realm, null);
-  readonly $valid = Computed.make(this.realm, (read) =>
-    this.fields().every(([, field]) => read(field.$error) === null),
-  );
-  constructor(
-    realm: Realm,
-    readonly account: Account,
-    private readonly transport: Transport,
-  ) {
-    super(realm);
-    const value = Schema.encodeSync(AccountSettings)(account.settings);
-    this.displayName = new FormField(
-      realm,
-      DisplayName,
-      value.displayName,
-      "Use 1 to 40 characters after trimming.",
-      (text) => text.trim(),
-    );
-    this.defaultNotionals = Object.fromEntries(
-      symbols.map((symbol) => [
-        symbol,
-        new FormField(
-          realm,
-          Amount,
-          value.defaultNotionals[symbol],
-          "Use a positive decimal with at most 2 places.",
+/**
+ * The issue codes the settings form stores, its own and the exchange's. The
+ * form holds codes only; `messageOf` words them where they are shown.
+ */
+export type SettingsIssue =
+  | "display_name_invalid"
+  | "amount_invalid"
+  | "display_name_reserved"
+  | "server_rejected";
+const settingsMessages: Record<SettingsIssue, string> = {
+  display_name_invalid: "Use 1 to 40 characters after trimming.",
+  amount_invalid: "Use a positive decimal with at most 2 places.",
+  display_name_reserved: "The exchange reserves this name.",
+  server_rejected: "The exchange refused this value.",
+};
+const isSettingsIssue = (code: string): code is SettingsIssue =>
+  Object.hasOwn(settingsMessages, code);
+const AmountText = Schema.String.check(
+  Schema.makeFilter((value) => (Schema.is(Amount)(value) ? undefined : "amount_invalid")),
+);
+const amountField = Form.field(AmountText);
+
+/**
+ * The account settings form on sorus-form. The display name is trimmed when
+ * it decodes, so the input keeps what the user typed. A save sends the
+ * decoded settings; the server's errors land on the field their path names.
+ */
+export class AccountForm extends Form.Class({
+  name: "settings",
+  dependencies: Form.dependencies<{
+    readonly account: Account;
+    readonly transport: Transport;
+  }>(),
+  fields: {
+    displayName: Form.field(
+      Schema.String.pipe(Schema.decode(SchemaTransformation.trim())).check(
+        Schema.makeFilter((value) =>
+          Schema.is(DisplayName)(value) ? undefined : "display_name_invalid",
         ),
-      ]),
-    ) as Record<(typeof symbols)[number], FormField<typeof Amount>>;
-    this.confirmationThreshold = new FormField(
-      realm,
-      Amount,
-      value.confirmationThreshold,
-      "Use a positive decimal with at most 2 places.",
-    );
-  }
-  fields() {
-    return [
-      ["displayName", this.displayName],
-      ...symbols.map(
-        (symbol) => [`defaultNotionals.${symbol}`, this.defaultNotionals[symbol]] as const,
       ),
-      ["confirmationThreshold", this.confirmationThreshold],
-    ] as const;
+    ),
+    defaultNotionals: Form.group({
+      fields: {
+        EURUSD: amountField,
+        GBPUSD: amountField,
+        USDJPY: amountField,
+        AUDUSD: amountField,
+        EURGBP: amountField,
+      },
+    }),
+    confirmationThreshold: amountField,
+  },
+  // The desk reports a mistake on the keystroke that makes it.
+  show: () => true,
+}) {
+  /** The saved settings, read once: the baseline does not follow a later save. */
+  private readonly saved = Realm.untracked(this.realm, (read) => {
+    const { settings } = this.dependencies.account;
+    return {
+      displayName: read(settings.$displayName),
+      defaultNotionals: read(settings.$defaultNotionals),
+      confirmationThreshold: read(settings.$confirmationThreshold),
+    };
+  });
+  readonly state = Form.state(this, {
+    displayName: { initial: this.saved.displayName },
+    defaultNotionals: {
+      fields: {
+        EURUSD: { initial: this.saved.defaultNotionals.EURUSD },
+        GBPUSD: { initial: this.saved.defaultNotionals.GBPUSD },
+        USDJPY: { initial: this.saved.defaultNotionals.USDJPY },
+        AUDUSD: { initial: this.saved.defaultNotionals.AUDUSD },
+        EURGBP: { initial: this.saved.defaultNotionals.EURGBP },
+      },
+    },
+    confirmationThreshold: { initial: this.saved.confirmationThreshold },
+  });
+  get account(): Account {
+    return this.dependencies.account;
   }
-  save() {
-    const form = this;
-    return Effect.gen(function* () {
-      if (!Realm.untracked(form.realm, (read) => read(form.$valid) && !read(form.$pending))) return;
+  /** The words for an issue the form stores. */
+  messageOf(issue: Issue): string {
+    return isSettingsIssue(issue.code)
+      ? settingsMessages[issue.code]
+      : settingsMessages.server_rejected;
+  }
+  /**
+   * Saves through `submit(run)`: the form holds `$isSubmitting` until the
+   * exchange answers and records how the save ended in `$submitOutcome`. A
+   * refusal is placed with `reject` inside the run, so the save ends
+   * `Invalid`; a failed request or answer ends `Failure` with its message.
+   */
+  save(): Effect.Effect<void> {
+    return this.submit((decoded) => {
       // Encode a schema model: runtime fields and realm never enter the request.
-      const candidate = Realm.untracked(form.realm, (read) =>
-        AccountSettings.make({
-          realm: form.realm,
-          displayName: read(form.displayName.$accepted),
-          defaultNotionals: DefaultNotionals.make(
-            Object.fromEntries(
-              symbols.map((symbol) => [symbol, read(form.defaultNotionals[symbol].$accepted)]),
-            ) as typeof DefaultNotionals.Type,
-          ),
-          confirmationThreshold: read(form.confirmationThreshold.$accepted),
-        }),
-      );
-      const body = JSON.stringify(Schema.encodeSync(AccountSettings)(candidate));
-      Realm.update(form.realm, (_read, write) => {
-        write(form.$pending, true);
-        write(form.$message, null);
+      const candidate = AccountSettings.make({
+        realm: this.realm,
+        displayName: decoded.displayName,
+        defaultNotionals: DefaultNotionals.make(decoded.defaultNotionals),
+        confirmationThreshold: decoded.confirmationThreshold,
       });
-      yield* form.transport.request("/settings/save", body).pipe(
+      const body = JSON.stringify(Schema.encodeSync(AccountSettings)(candidate));
+      return this.dependencies.transport.request("/settings/save", body).pipe(
         Effect.flatMap((raw) =>
           Schema.decodeUnknownEffect(Schema.fromJsonString(SettingsAnswer))(raw),
         ),
@@ -182,31 +212,30 @@ export class AccountForm extends Model.Class {
           Effect.try({
             try: () => {
               if (!answer.ok) {
-                for (const [path, field] of form.fields())
-                  field.serverError(answer.errors[path] ?? null);
+                this.reject(
+                  // The exchange answers codes; one the desk does not know is stored
+                  // as server_rejected, never as text.
+                  Object.entries(answer.errors).map(([path, code]) => ({
+                    path: path.split("."),
+                    code: isSettingsIssue(code) ? code : "server_rejected",
+                    params: {},
+                  })),
+                );
                 return;
               }
               // A save is strict; partial recovery is only the startup policy.
-              const fresh = Model.decode(form.realm, AccountSettings)(answer.settings);
-              Realm.update(form.realm, (_read, write) => {
-                Collection.reconcile([form.account.settings], [fresh], { keyOf: () => "account" });
-                write(form.$message, "Settings saved.");
+              const fresh = Model.decode(this.realm, AccountSettings)(answer.settings);
+              Realm.update(this.realm, () => {
+                Collection.reconcile([this.account.settings], [fresh], {
+                  keyOf: () => "account",
+                });
               });
             },
             catch: String,
           }),
         ),
-        Effect.catch((error) =>
-          Effect.sync(() =>
-            Realm.update(form.realm, (_read, write) => write(form.$message, String(error))),
-          ),
-        ),
-        Effect.ensuring(
-          Effect.sync(() =>
-            Realm.update(form.realm, (_read, write) => write(form.$pending, false)),
-          ),
-        ),
+        Effect.mapError(String),
       );
-    });
+    }).pipe(Effect.ignore);
   }
 }

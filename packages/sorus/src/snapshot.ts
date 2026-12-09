@@ -2,8 +2,8 @@
  * `read.snapshot` and `write.restore`: `read` and `write` applied across a
  * shape the caller declares, of boxes, collections, and `Model.Schema`
  * instances, in plain objects and arrays. Each leaf is a verb Sorus already
- * has, so a snapshot tracks, stages, and lands as the verbs do
- * (`docs/api.md`, ruling 64).
+ * has, so a snapshot tracks, stages, and lands as the verbs do, and the
+ * pair adds no second set of semantics.
  */
 import { SorusUsageError } from "@frondruntime/sorus-core";
 import { AtomCell, BoxCell, ComputedValue, Model } from "./box.ts";
@@ -465,7 +465,8 @@ const restoreCollection = (
       }
       // Known from here on; this restore keeps the answer it read above.
       collection.holdsModels = true;
-      // A refetched row whose plain fields differ replaces the held one, as ruling 51 merges.
+      // A refetched row of equal plain fields merges into the held one, so its readers keep its
+      // boxes and do not rerun; a row whose plain fields differ replaces it.
       if (isShaped(previous) && previous !== row && samePlainFields(previous, row)) {
         restoreModel(read, write, previous, row, atKey(path, key), on);
         return previous;
