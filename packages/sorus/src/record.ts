@@ -6,7 +6,7 @@
  *
  * A record reports base values only: a visible stage's shown values never
  * reach one, since showing and withdrawing a stage swap cells raw, outside
- * any update's record (`docs/design.md`, "Change stream").
+ * any update's record.
  */
 import { nextPlace, peekCell, placeKind, SorusUsageError } from "@frondruntime/sorus-core";
 import { type AtomCell, type BoxCell, CollectionCell, names } from "./box.ts";

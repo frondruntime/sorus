@@ -1,7 +1,7 @@
 /**
  * `Computed.fromPromise`: a read-only value fed by a promise while something
- * observes it, the plain form of sorus-effect's `Program.fromStream`
- * (`docs/api.md`, ruling 65).
+ * observes it, the plain form of sorus-effect's `Program.fromStream`, for
+ * an application without Effect.
  */
 
 import { atom, computed, type ValueOptions } from "./box.ts";

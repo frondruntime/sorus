@@ -2,7 +2,8 @@
  * Visible stages: the stack, the window, and the replay. The open visible
  * stages of a realm form a stack that shows their writes in the realm's
  * cells at rest and gives the base back for the length of every outermost
- * update (`docs/design.md`, "Stages").
+ * update, so a rollback and the change stream see the base value as each
+ * write's value before.
  */
 import { isSorusError, nextPlace, peekCell, placeKind } from "@frondruntime/sorus-core";
 import type { AtomCell, BoxCell, Realm } from "./box.ts";

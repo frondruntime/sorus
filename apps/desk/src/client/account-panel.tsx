@@ -1,5 +1,6 @@
+import type { Issue } from "@frondruntime/sorus-form";
 import { useValues } from "@frondruntime/sorus-react";
-import { memo } from "react";
+import { memo, useCallback } from "react";
 import type { AccountForm } from "./account.ts";
 import type { Orders } from "./orders.ts";
 import { Field } from "./orders-panel.tsx";
@@ -12,25 +13,36 @@ const SettingsForm = memo(function SettingsForm({
   readonly form: AccountForm;
   readonly orders: Orders;
 }) {
-  const [valid, pending, message] = useValues([form.$valid, form.$pending, form.$message]);
+  const [valid, pending, outcome] = useValues([
+    form.$isValid,
+    form.$isSubmitting,
+    form.$submitOutcome,
+  ]);
+  const messageOf = useCallback((issue: Issue) => form.messageOf(issue), [form]);
   return (
     <div className="settings-form">
-      <Field field={form.displayName} label="Display name" />
+      <Field field={form.fields.displayName} label="Display name" messageOf={messageOf} />
       {symbols.map((symbol) => (
         <Field
           key={symbol}
-          field={form.defaultNotionals[symbol]}
+          field={form.fields.defaultNotionals.fields[symbol]}
           label={`Default ${symbol} notional`}
+          messageOf={messageOf}
         />
       ))}
-      <Field field={form.confirmationThreshold} label="Confirmation threshold" />
+      <Field
+        field={form.fields.confirmationThreshold}
+        label="Confirmation threshold"
+        messageOf={messageOf}
+      />
       <button type="button" disabled={!valid || pending} onClick={() => orders.run(form.save())}>
         {pending ? "Saving…" : "Save settings"}
       </button>
       <button type="button" onClick={() => orders.account.close()}>
         Close settings
       </button>
-      {message && <p role="status">{message}</p>}
+      {outcome?._tag === "Success" && <p role="status">Settings saved.</p>}
+      {outcome?._tag === "Failure" && <p role="status">{String(outcome.error)}</p>}
     </div>
   );
 });

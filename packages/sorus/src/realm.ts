@@ -101,7 +101,8 @@ export interface AutorunOptions {
  * The open visible stages of a realm, as `Realm.update` and `Realm.dispose`
  * see them: `src/stage.ts` implements it. While a stack is open, the boxes
  * it covers hold their base values for the length of every outermost update
- * and the shown values at rest (the window, `docs/design.md`, "Stages").
+ * and the shown values at rest (the window), so a rollback and the change
+ * stream see the base value as each write's value before.
  */
 export interface VisibleStack {
   /** True while the covered cells hold the base: inside an outermost update. */

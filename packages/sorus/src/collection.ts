@@ -483,7 +483,7 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
   /**
    * False for a collection a view keeps its state in: the change stream
    * leaves it out of every record, since the view follows the rows on
-   * every restore (ruling 74).
+   * every restore.
    */
   inRecord = true;
   /**

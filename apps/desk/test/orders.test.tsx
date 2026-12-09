@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Box, Collection, type Read, Realm } from "@frondruntime/sorus";
+import { Collection, type Read, Realm } from "@frondruntime/sorus";
 import { held, record, testRealm } from "@frondruntime/sorus/testing";
 import { Model, RealmService, Source } from "@frondruntime/sorus-effect";
 import { Effect, Fiber, Queue, Schema, Stream } from "effect";
@@ -124,7 +124,7 @@ function duringAct<Value>(recipe: () => Value): Value {
   return result[0] as Value;
 }
 
-test("every ticket field keeps invalid text, reports its error, and rejects invalid accepted writes", async () => {
+test("every ticket field keeps invalid text, reports its error, and holds the ticket's terms back", async () => {
   using realm = testRealm();
   await Effect.gen(function* () {
     const memory = fixture();
@@ -135,74 +135,80 @@ test("every ticket field keeps invalid text, reports its error, and rejects inva
     yield* actEffect(TestClock.adjust(0));
     const cases = [
       {
-        field: ticket.side,
+        field: ticket.fields.side,
         bad: ["hold", "", "BUY"],
         label: "Side",
         message: "Choose buy or sell.",
       },
       {
-        field: ticket.notional,
+        field: ticket.fields.notional,
         bad: ["", "0", "-1", ".5", "1.", "1e3", "1.001", "NaN", " 1"],
         label: "Order notional",
         message: "Use a positive decimal with at most 2 places.",
       },
       {
-        field: ticket.limitPrice,
+        field: ticket.fields.limitPrice,
         bad: ["", "0", "-1", "1.000001", "1e2", "Infinity"],
         label: "Limit price",
         message: "Use a positive decimal with at most 5 places.",
       },
       {
-        field: ticket.timeInForce,
+        field: ticket.fields.timeInForce,
         bad: ["forever", "", "DAY"],
         label: "Time in force",
         message: "Choose day, date, or immediate.",
       },
       {
-        field: ticket.expiry,
+        field: ticket.fields.expiry,
         bad: ["", "1970-01-01", "1969-12-31", "tomorrow", "2026-02-30", "2026-13-01"],
         label: "Good till date",
         message: "Choose a date after today.",
       },
       {
-        field: ticket.note,
+        field: ticket.fields.note,
         bad: ["x".repeat(201)],
         label: "Note",
         message: "Use at most 200 characters.",
       },
     ];
+    const terms = Realm.untracked(realm, (read) => read(ticket.$terms));
+    expect(terms).toBeDefined();
     for (const entry of cases) {
-      const initial = Realm.untracked(realm, (read) => read(entry.field.$accepted));
-      using receipts = record(realm, (read) => read(entry.field.$accepted));
+      // An expiry is decoded for a good-till-date order alone.
+      if (entry.label === "Good till date") act(() => ticket.fields.timeInForce.change("date"));
+      const initial = Realm.untracked(realm, (read) => read(entry.field.$value));
       for (const bad of entry.bad) {
-        act(() => entry.field.set(bad));
-        expect(Realm.untracked(realm, (read) => read(entry.field.$text))).toBe(bad);
-        expect(Realm.untracked(realm, (read) => read(entry.field.$accepted))).toBe(initial);
-        expect(Realm.untracked(realm, (read) => read(entry.field.$error))).toBe(entry.message);
+        act(() => entry.field.change(bad));
+        expect(Realm.untracked(realm, (read) => read(entry.field.$value))).toBe(bad);
+        expect(Realm.untracked(realm, (read) => read(entry.field.$isValid))).toBe(false);
+        const issue = Realm.untracked(realm, (read) => read(entry.field.$error));
+        expect(issue === undefined ? undefined : ticket.messageOf(issue)).toBe(entry.message);
+        expect(Realm.untracked(realm, (read) => read(ticket.$terms))).toBeUndefined();
+        expect(Realm.untracked(realm, (read) => read(ticket.$canSend))).toBe(false);
         const control = view.container.querySelector(`[aria-label="${entry.label}"]`);
         expect(control?.getAttribute("aria-invalid")).toBe("true");
         expect(control?.parentElement?.textContent).toContain(entry.message);
-        expect(() =>
-          Realm.update(realm, (_read, write) => write(entry.field.$accepted as Box<string>, bad)),
-        ).toThrow("the box rejects this value");
-        expect(Realm.untracked(realm, (read) => read(entry.field.$accepted))).toBe(initial);
       }
-      expect(receipts.values).toEqual([]);
-      act(() => entry.field.set(initial));
+      act(() => entry.field.change(initial));
+      if (entry.label === "Good till date") act(() => ticket.fields.timeInForce.change("day"));
+      expect(Realm.untracked(realm, (read) => read(ticket.$terms))).toEqual(terms);
     }
+    // A day order sends no expiry, so a bad date does not hold it back.
+    act(() => ticket.fields.expiry.change("tomorrow"));
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.expiry.$error))).toBeUndefined();
+    expect(Realm.untracked(realm, (read) => read(ticket.$terms))).toEqual(terms);
     const yen = workspace.orders.open(workspace.tile("USDJPY"));
     if (!yen) throw new Error("missing yen ticket");
-    yen.limitPrice.set("152.1234");
-    expect(Realm.untracked(realm, (read) => read(yen.limitPrice.$error))).toBe(
+    yen.fields.limitPrice.change("152.1234");
+    const yenIssue = Realm.untracked(realm, (read) => read(yen.fields.limitPrice.$error));
+    expect(yenIssue === undefined ? undefined : yen.messageOf(yenIssue)).toBe(
       "Use a positive decimal with at most 3 places.",
     );
-    expect(() =>
-      Realm.update(realm, (_read, write) => write(yen.limitPrice.$accepted, "152.1234")),
-    ).toThrow("the box rejects this value");
-    yen.limitPrice.set("152.123");
-    expect(Realm.untracked(realm, (read) => read(yen.limitPrice.$accepted))).toBe("152.123");
-    act(() => ticket.notional.set("99999999999999999999999.99"));
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$accepted))).toBe(
+    expect(Realm.untracked(realm, (read) => read(yen.$terms))).toBeUndefined();
+    yen.fields.limitPrice.change("152.123");
+    expect(Realm.untracked(realm, (read) => read(yen.$terms)?.limitPrice)).toBe("152.123");
+    act(() => ticket.fields.notional.change("99999999999999999999999.99"));
+    expect(Realm.untracked(realm, (read) => read(ticket.$terms)?.notional)).toBe(
       "99999999999999999999999.99",
     );
   }).pipe(
@@ -250,7 +256,7 @@ test("live rules change without field renders, share demand, and release the las
         ),
       );
       expect(Realm.untracked(realm, (read) => read(ticket.$canSend))).toBe(true);
-      act(() => ticket.limitPrice.set("1.08020"));
+      act(() => ticket.fields.limitPrice.change("1.08020"));
       expect(view.container.textContent).toContain("fills at once");
       const editedCounts = [...fields];
       const prior = rules;
@@ -271,8 +277,8 @@ test("live rules change without field renders, share demand, and release the las
       expect(Realm.untracked(realm, (read) => read(ticket.$canSend))).toBe(false);
       expect([...fields]).toEqual(editedCounts);
       act(() => {
-        ticket.side.set("sell");
-        ticket.limitPrice.set("2.00000");
+        ticket.fields.side.change("sell");
+        ticket.fields.limitPrice.change("2.00000");
       });
       yield* actEffect(
         Effect.sync(() => memory.send("prices/EURUSD", quote("2.00001", "2.00011"))).pipe(
@@ -315,8 +321,8 @@ test("send confirmation, pending acceptance and exchange rejection keep the exac
     yield* TestClock.adjust(0);
     const ticket = workspace.orders.open(tile);
     if (!ticket) throw new Error("missing ticket");
-    ticket.notional.set("1000001.25");
-    ticket.note.set("  keep these spaces  ");
+    ticket.fields.notional.change("1000001.25");
+    ticket.fields.note.change("  keep these spaces  ");
     yield* workspace.orders.submit(ticket);
     expect(Realm.untracked(realm, (read) => read(ticket.$confirmation))).toBe(true);
     expect(memory.log.filter((entry) => entry.address === "/orders/place")).toHaveLength(0);
@@ -328,7 +334,9 @@ test("send confirmation, pending acceptance and exchange rejection keep the exac
     expect(Realm.untracked(realm, (read) => read(ticket.$pending))).toBe(false);
     expect(Realm.untracked(realm, (read) => read(ticket.$reason))).toBe("Insufficient margin");
     expect(Realm.untracked(realm, (read) => read(workspace.orders.$ticket))).toBe(ticket);
-    expect(Realm.untracked(realm, (read) => read(ticket.note.$text))).toBe("  keep these spaces  ");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.note.$value))).toBe(
+      "  keep these spaces  ",
+    );
     const sent = memory.log.find(
       (entry) => entry.address === "/orders/place" && entry.kind === "request",
     );
@@ -388,8 +396,8 @@ test("amend edits survive unrelated messages, expose conflicts, retain model ide
     if (!heldOrder) throw new Error("missing order");
     const ticket = orders.open(workspace.tile("EURUSD"), heldOrder);
     if (!ticket) throw new Error("missing ticket");
-    ticket.limitPrice.set("1.08005");
-    ticket.notional.set("150.00");
+    ticket.fields.limitPrice.change("1.08005");
+    ticket.fields.notional.change("150.00");
     expect(
       orders.accept({
         kind: "partial",
@@ -397,8 +405,8 @@ test("amend edits survive unrelated messages, expose conflicts, retain model ide
         fill: fill("fill-1"),
       }),
     ).toBe(true);
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$text))).toBe("150.00");
-    expect(Realm.untracked(realm, (read) => read(ticket.limitPrice.$text))).toBe("1.08005");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.notional.$value))).toBe("150.00");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.limitPrice.$value))).toBe("1.08005");
     expect(Realm.untracked(realm, (read) => read(ticket.$conflicts))).toEqual({});
     expect(
       orders.accept({
@@ -417,7 +425,7 @@ test("amend edits survive unrelated messages, expose conflicts, retain model ide
     });
     expect(Realm.untracked(realm, (read) => read(ticket.$canSend))).toBe(false);
     ticket.choose("limitPrice", "mine");
-    expect(Realm.untracked(realm, (read) => read(ticket.limitPrice.$text))).toBe("1.08005");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.limitPrice.$value))).toBe("1.08005");
     expect(
       orders.accept({
         kind: "amended",
@@ -431,7 +439,7 @@ test("amend edits survive unrelated messages, expose conflicts, retain model ide
       }),
     ).toBe(true);
     ticket.choose("limitPrice", "exchange");
-    expect(Realm.untracked(realm, (read) => read(ticket.limitPrice.$text))).toBe("1.08020");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.limitPrice.$value))).toBe("1.08020");
     expect(Realm.untracked(realm, (read) => read.row(orders.$orders, heldOrder.id))).toBe(
       heldOrder,
     );
@@ -500,8 +508,8 @@ test("a refused optimistic amendment rolls back all changed values in one receip
     if (!row) throw new Error("missing row");
     const ticket = orders.open(tile, row);
     if (!ticket) throw new Error("missing ticket");
-    ticket.notional.set("200.00");
-    ticket.limitPrice.set("1.08005");
+    ticket.fields.notional.change("200.00");
+    ticket.fields.limitPrice.change("1.08005");
     using receipts = record(realm, (read) => ({
       ...read(row.$value),
       pending: read(ticket.$pending),
@@ -547,7 +555,7 @@ test("a refused optimistic amendment rolls back all changed values in one receip
     ]);
     expect(Realm.untracked(realm, (read) => read(orders.$ticket))).toBe(ticket);
     expect(Realm.untracked(realm, (read) => read(ticket.$reason))).toBe("Risk refused amendment");
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$text))).toBe("200.00");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.notional.$value))).toBe("200.00");
   }).pipe(
     Effect.provideService(RealmService, realm),
     Effect.scoped,
@@ -575,7 +583,7 @@ test("an amendment interrupted right after its guess shows leaves no stage open"
     if (!row) throw new Error("missing row");
     const ticket = orders.open(tile, row);
     if (!ticket) throw new Error("missing ticket");
-    ticket.notional.set("200.00");
+    ticket.fields.notional.change("200.00");
     let fiber: Fiber.Fiber<void> | undefined;
     // The update that shows the guess interrupts the submit, so the
     // interruption lands at the first step after the guess is made.
@@ -895,38 +903,55 @@ test("settings recover valid neighbors, refuse unchecked writes, preserve save e
     ).toThrow();
     const ticket = workspace.orders.open(workspace.tile("EURUSD"));
     if (!ticket) throw new Error("missing ticket");
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$text))).toBe("123.45");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.notional.$value))).toBe("123.45");
     const form = account.open();
     using view = mount(<AccountPanel orders={workspace.orders} />);
     act(() => {
-      form.displayName.set("  Bob  ");
-      form.defaultNotionals.EURUSD.set("321.99");
+      form.fields.displayName.change("  Bob  ");
+      form.fields.defaultNotionals.fields.EURUSD.change("321.99");
     });
-    for (const field of [form.confirmationThreshold, ...Object.values(form.defaultNotionals)]) {
-      const before = Realm.untracked(realm, (read) => read(field.$accepted));
-      act(() => field.set("1.001"));
-      expect(Realm.untracked(realm, (read) => read(field.$error))).toContain("positive decimal");
-      expect(Realm.untracked(realm, (read) => read(field.$accepted))).toBe(before);
-      act(() => field.set(before));
+    for (const field of [
+      form.fields.confirmationThreshold,
+      ...Object.values(form.fields.defaultNotionals.fields),
+    ]) {
+      const before = Realm.untracked(realm, (read) => read(field.$value));
+      act(() => field.change("1.001"));
+      const issue = Realm.untracked(realm, (read) => read(field.$error));
+      expect(issue === undefined ? "" : form.messageOf(issue)).toContain("positive decimal");
+      expect(Realm.untracked(realm, (read) => read(form.$isValid))).toBe(false);
+      act(() => field.change(before));
     }
-    act(() => form.displayName.set(" "));
-    expect(Realm.untracked(realm, (read) => read(form.displayName.$accepted))).toBe("Bob");
-    act(() => form.displayName.set("  Bob  "));
+    act(() => form.fields.displayName.change(" "));
+    expect(Realm.untracked(realm, (read) => read(form.fields.displayName.$error))?.code).toBe(
+      "display_name_invalid",
+    );
+    expect(view.container.textContent).toContain("Use 1 to 40 characters after trimming.");
+    // A save with an issue sends nothing and focuses the field.
+    (document.activeElement as HTMLElement | null)?.blur();
+    yield* actEffect(form.save());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Display name");
+    act(() => form.fields.displayName.change("  Bob  "));
     memory.answer(() =>
       Effect.succeed(
         JSON.stringify({
           ok: false,
           errors: {
-            displayName: "Name already used",
-            "defaultNotionals.EURUSD": "Per-pair risk cap",
+            displayName: "display_name_reserved",
+            "defaultNotionals.EURUSD": "risk_cap",
           },
         }),
       ),
     );
     yield* actEffect(form.save());
-    expect(view.container.textContent).toContain("Name already used");
-    expect(view.container.textContent).toContain("Per-pair risk cap");
-    expect(Realm.untracked(realm, (read) => read(form.displayName.$text))).toBe("  Bob  ");
+    // The form stores the exchange's codes; a code the desk does not know is server_rejected.
+    expect(view.container.textContent).toContain("The exchange reserves this name.");
+    // The rejection moves focus to the first field it names.
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Display name");
+    expect(
+      Realm.untracked(realm, (read) => read(form.fields.defaultNotionals.fields.EURUSD.$error)),
+    ).toEqual({ code: "server_rejected", params: {} });
+    expect(view.container.textContent).toContain("The exchange refused this value.");
+    expect(Realm.untracked(realm, (read) => read(form.fields.displayName.$value))).toBe("  Bob  ");
     expect(Schema.encodeSync(AccountSettings)(settings).displayName).toBe("Alice");
     const sent = memory.log.find(
       (entry) => entry.address === "/settings/save" && entry.kind === "request",
@@ -943,8 +968,8 @@ test("settings recover valid neighbors, refuse unchecked writes, preserve save e
       confirmationThreshold: "200.00",
     });
     act(() => {
-      form.displayName.set("  Bob  ");
-      form.defaultNotionals.EURUSD.set("321.99");
+      form.fields.displayName.change("  Bob  ");
+      form.fields.defaultNotionals.fields.EURUSD.change("321.99");
     });
     memory.answer((_path, body) =>
       Effect.succeed(
@@ -968,7 +993,8 @@ test("settings recover valid neighbors, refuse unchecked writes, preserve save e
       "defaultNotionals",
       "confirmationThreshold",
     ]);
-    expect(Realm.untracked(realm, (read) => read(form.$message))).toBe("Settings saved.");
+    expect(Realm.untracked(realm, (read) => read(form.$submitOutcome))?._tag).toBe("Success");
+    expect(view.container.textContent).toContain("Settings saved.");
     expect(() =>
       Model.decode(realm, AccountSettings)({ ...defaultSettings, realm: "forbidden" }),
     ).toThrow("the realm is never on the wire");
@@ -1016,8 +1042,8 @@ test("the real exchange accepts, rounds amendments in place, fills into position
     let ticket = duringAct(() => orders.open(tile));
     if (!ticket) throw new Error("missing ticket");
     act(() => {
-      ticket?.notional.set("0.02");
-      ticket?.limitPrice.set("1.08100");
+      ticket?.fields.notional.change("0.02");
+      ticket?.fields.limitPrice.change("1.08100");
     });
     yield* actEffect(
       orders.submit(ticket).pipe(Effect.forkScoped({ startImmediately: true }), Effect.asVoid),
@@ -1039,8 +1065,8 @@ test("the real exchange accepts, rounds amendments in place, fills into position
     ticket = duringAct(() => orders.open(tile));
     if (!ticket) throw new Error("missing second ticket");
     act(() => {
-      ticket?.notional.set("100.00");
-      ticket?.limitPrice.set("1.07000");
+      ticket?.fields.notional.change("100.00");
+      ticket?.fields.limitPrice.change("1.07000");
     });
     yield* actEffect(
       orders.submit(ticket).pipe(Effect.forkScoped({ startImmediately: true }), Effect.asVoid),
@@ -1051,8 +1077,8 @@ test("the real exchange accepts, rounds amendments in place, fills into position
     const amendment = duringAct(() => orders.open(tile, second));
     if (!amendment) throw new Error("missing amendment");
     act(() => {
-      amendment.notional.set("200.00");
-      amendment.limitPrice.set("1.07006");
+      amendment.fields.notional.change("200.00");
+      amendment.fields.limitPrice.change("1.07006");
     });
     yield* actEffect(
       orders.submit(amendment).pipe(Effect.forkScoped({ startImmediately: true }), Effect.asVoid),
@@ -1064,9 +1090,9 @@ test("the real exchange accepts, rounds amendments in place, fills into position
     const immediate = duringAct(() => orders.open(tile));
     if (!immediate) throw new Error("missing IOC");
     act(() => {
-      immediate.notional.set("100.00");
-      immediate.limitPrice.set("1.08100");
-      immediate.timeInForce.set("immediate");
+      immediate.fields.notional.change("100.00");
+      immediate.fields.limitPrice.change("1.08100");
+      immediate.fields.timeInForce.change("immediate");
     });
     yield* actEffect(
       orders.submit(immediate).pipe(Effect.forkScoped({ startImmediately: true }), Effect.asVoid),
@@ -1209,8 +1235,8 @@ test("malformed amendment acknowledgments roll back and report the missing field
     if (!row) throw new Error("missing row");
     const ticket = orders.open(tile, row);
     if (!ticket) throw new Error("missing edit");
-    ticket.notional.set("200");
-    ticket.limitPrice.set("1.08001");
+    ticket.fields.notional.change("200");
+    ticket.fields.limitPrice.change("1.08001");
     yield* orders.submit(ticket);
     expect(Realm.untracked(realm, (read) => read(row.$value))).toEqual(value());
     expect(Realm.untracked(realm, (read) => read(orders.$rejections))).toEqual({
@@ -1218,7 +1244,7 @@ test("malformed amendment acknowledgments roll back and report the missing field
       latest: { path: "message.order.value.notional", reason: "invalid notional" },
     });
     expect(Realm.untracked(realm, (read) => read(orders.$ticket))).toBe(ticket);
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$text))).toBe("200");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.notional.$value))).toBe("200");
   }).pipe(
     Effect.provideService(RealmService, realm),
     Effect.scoped,
@@ -1246,8 +1272,8 @@ test("fills during a refused pending amendment survive its rollback", async () =
     if (!row) throw new Error("missing row");
     const ticket = orders.open(tile, row);
     if (!ticket) throw new Error("missing edit");
-    ticket.notional.set("200.00");
-    ticket.limitPrice.set("1.08005");
+    ticket.fields.notional.change("200.00");
+    ticket.fields.limitPrice.change("1.08005");
     yield* orders.submit(ticket).pipe(Effect.forkScoped({ startImmediately: true }));
     expect(
       orders.accept({
@@ -1260,7 +1286,7 @@ test("fills during a refused pending amendment survive its rollback", async () =
     expect(Realm.untracked(realm, (read) => read(row.$value))).toEqual(
       value({ filled: "10.00", status: "partial", revision: 1 }),
     );
-    expect(Realm.untracked(realm, (read) => read(ticket.notional.$text))).toBe("200.00");
+    expect(Realm.untracked(realm, (read) => read(ticket.fields.notional.$value))).toBe("200.00");
     expect(Realm.untracked(realm, (read) => read(workspace.trades.$heldCount))).toBe(1);
     expect(
       Realm.untracked(
@@ -1365,7 +1391,7 @@ test("every open tile opens its own ticket and a high amendment requires confirm
     if (!row) throw new Error("missing order");
     const ticket = duringAct(() => workspace.orders.open(workspace.tile("EURUSD"), row));
     if (!ticket) throw new Error("missing edit");
-    act(() => ticket.notional.set("200.00"));
+    act(() => ticket.fields.notional.change("200.00"));
     yield* actEffect(workspace.orders.submit(ticket));
     expect(Realm.untracked(realm, (read) => read(ticket.$confirmation))).toBe(true);
     expect(Realm.untracked(realm, (read) => read(row.$value).notional)).toBe("100.00");

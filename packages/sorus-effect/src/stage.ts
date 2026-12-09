@@ -12,7 +12,7 @@
  * are applied when it succeeds: the guess is the answer. With
  * `{ guess: recipe }` a visible stage shows `recipe` while the section's
  * writes stay hidden; on success one update applies the section's stage and
- * drops the guess, so the answer wins (ruling 68).
+ * drops the guess, so the answer wins.
  */
 import {
   isSorusError,

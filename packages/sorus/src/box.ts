@@ -17,7 +17,6 @@
  * made. With no method to call,
  * a read outside a place does not type-check; a `read` kept past its place
  * fails only when it runs, and only once no place of its realm is open.
- * docs/design.md lists the limits.
  *
  * Every observable is made by a realm, from `Realm.make()`, and keeps it.
  * Updates, tracking, watchers, and the verbs belong to one realm; nothing is
@@ -511,7 +510,7 @@ export class BoxCell<Value> implements Box<Value> {
  * cell) or a view keeps its state in. Its own class, so the change stream
  * leaves it out of a record's boxes, at no cost to a box's size: a
  * collection's part is reported as the collection, and a view's state
- * follows the rows on every restore (ruling 74).
+ * follows the rows on every restore.
  */
 export class CollectionCell<Value> extends BoxCell<Value> {}
 

@@ -475,7 +475,8 @@ export const SchemaModel =
         toEquivalence: ownEqualOr as never,
       });
     const Base = makeBase();
-    // Replaces Effect's class schema to decode from the wire keys and add the realm; see docs/design.md, known limits.
+    // Replaces Effect's class schema to decode from the wire keys and add the realm. It reads
+    // Schema.Class internals as of effect 4.1.0, and throws below if they are gone.
     const baseAst = (self: object): Schema.Top["ast"] => {
       // Effect also caches one AST per Schema.Class factory, capturing its first receiver.
       const getter = Object.getOwnPropertyDescriptor(makeBase(), "ast")?.get;

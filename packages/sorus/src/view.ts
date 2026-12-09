@@ -3,7 +3,7 @@
  * totals per group. Each listens with `Collection.onRowChange` and keeps
  * its state in a box or a collection of the same realm, so a failed update
  * puts the view back with the rows, a stage sees the view over its staged
- * rows, and nothing here reaches into `Realm.update` (ruling 63).
+ * rows, and nothing here reaches into `Realm.update`.
  */
 import { SorusUsageError } from "@frondruntime/sorus-core";
 import {
@@ -238,7 +238,7 @@ class OrderedViewImpl<Key, Row> extends View implements OrderedView<Key> {
     );
     this.config = computed(realm, (read) => ({ compare: read(compare), filter: read(filter) }));
     // A `CollectionCell`, so no record lists it: the view follows the rows
-    // on every restore (ruling 74).
+    // on every restore.
     const state = new CollectionCell<OrderedState<Key, Row>>(
       realm,
       acceptAll,

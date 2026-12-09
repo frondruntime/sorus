@@ -256,6 +256,83 @@ const assertPackedFiles = (
     yield* Console.log("files ok");
   });
 
+/**
+ * Words that name the workspace's own history, machines, or unshipped documents, which a
+ * published file must not carry: a user reads the tarball, its sourcemaps, and its declarations,
+ * and none of these means anything outside the workspace. A comment states its reason in place
+ * instead of citing a ruling or a page that does not ship. Matched against every file each
+ * published tarball installs; the unpublished ones reach no user. Pinna is left out: each README
+ * names it as Sorus's earlier name.
+ */
+const internalReferences: ReadonlyArray<RegExp> = [
+  /\/Users\/[A-Za-z]/,
+  /\/home\/user\//,
+  /\bsession_0[0-9A-Za-z]/,
+  /\b(TODO|FIXME)\b/,
+  /\brulings? [0-9]/i,
+  /docs\/(api|api-redesign|design|performance|open-questions|unpublished)\b/,
+];
+
+/**
+ * The words that name private things (repositories, apps, people, tools) live beside the mirror
+ * export, which the public repository leaves out, because a list of them would itself publish
+ * them. Where that file is absent, the scan checks the words above alone.
+ */
+const privateReferencesFile = "scripts/mirror/internal-references.ts";
+
+const privateReferences = (
+  root: string,
+): Effect.Effect<ReadonlyArray<RegExp>, ReleaseError, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const file = path.join(root, privateReferencesFile);
+    const present = yield* fileSystem
+      .exists(file)
+      .pipe(Effect.mapError(platformFailure("internal references")));
+    if (!present) return [];
+    const loaded: { readonly internalReferences: ReadonlyArray<RegExp> } = yield* Effect.promise(
+      () => import(file),
+    );
+    return loaded.internalReferences;
+  });
+
+const assertNoInternalReferences = (
+  project: string,
+): Effect.Effect<void, ReleaseError, FileSystem.FileSystem | Path.Path> =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const patterns = [...internalReferences, ...(yield* privateReferences(yield* workspaceRoot))];
+    const found: Array<string> = [];
+    for (const published of releasePackages.filter((each) => each.publishes)) {
+      const directory = yield* installed(project, published);
+      const names = yield* fileSystem
+        .readDirectory(directory, { recursive: true })
+        .pipe(Effect.mapError(platformFailure("internal references")));
+      for (const name of names) {
+        const file = path.join(directory, name);
+        const info = yield* fileSystem
+          .stat(file)
+          .pipe(Effect.mapError(platformFailure("internal references")));
+        if (info.type !== "File") continue;
+        const text = yield* fileSystem
+          .readFileString(file)
+          .pipe(Effect.mapError(platformFailure("internal references")));
+        for (const pattern of patterns) {
+          if (pattern.test(text)) found.push(`${published.name}/${name}: ${pattern}`);
+        }
+      }
+    }
+    if (found.length > 0) {
+      return yield* new ReleaseError({
+        step: "internal references",
+        message: `the tarballs name the workspace's internals:\n${found.join("\n")}`,
+      });
+    }
+    yield* Console.log("no internal references ok");
+  });
+
 const assertSingleCopies = (
   project: string,
 ): Effect.Effect<void, ReleaseError, FileSystem.FileSystem | Path.Path> =>
@@ -314,6 +391,7 @@ export const packAndSmoke = (work: string): Effect.Effect<Tarballs, ReleaseError
     yield* output("install", "bun", ["install", "--linker", "hoisted"], project);
     yield* assertNoWorkspaceRanges(project);
     yield* assertPackedFiles(project);
+    yield* assertNoInternalReferences(project);
     yield* assertSingleCopies(project);
     yield* output("typecheck", "bunx", ["tsc", "-p", "tsconfig.json"], project);
     yield* Console.log((yield* output("run", "bun", ["index.ts"], project)).trimEnd());

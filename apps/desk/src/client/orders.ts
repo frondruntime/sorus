@@ -59,7 +59,7 @@ export class Orders extends Model.Class {
   open(tile: Desk, order?: WorkingOrder) {
     if (order && Realm.untracked(this.realm, (read) => terminal(read(order.$value).status)))
       return null;
-    const ticket = new OrderTicket(this.realm, this, tile, order);
+    const ticket = OrderTicket.make(this.realm, { orders: this, tile, order });
     Realm.update(this.realm, (_read, write) => {
       write(this.$ticket, ticket);
       write(this.$notice, null);
@@ -216,10 +216,11 @@ export class Orders extends Model.Class {
       const input = Realm.untracked(orders.realm, (read) => ({
         allowed: read(ticket.$canSend),
         confirm: read(ticket.$needsConfirmation),
-        value: read(ticket.$value),
+        value: read(ticket.$terms),
       }));
-      if (!input.allowed) return;
-      if (input.value.timeInForce === "date" && input.value.expiry <= orders.today()) {
+      const value = input.value;
+      if (!input.allowed || value === undefined) return;
+      if (value.timeInForce === "date" && value.expiry <= orders.today()) {
         Realm.update(orders.realm, (_read, write) =>
           write(ticket.$localReason, "Choose a date after today."),
         );
@@ -256,8 +257,8 @@ export class Orders extends Model.Class {
                 Stage.update(guess, (read, write) => {
                   write(heldOrder.$value, {
                     ...read(heldOrder.$value),
-                    notional: input.value.notional,
-                    limitPrice: input.value.limitPrice,
+                    notional: value.notional,
+                    limitPrice: value.limitPrice,
                   });
                   write(orders.$pending, new Set(read(orders.$pending)).add(id));
                 });
@@ -275,7 +276,7 @@ export class Orders extends Model.Class {
               ticket.order ? "/orders/amend" : "/orders/place",
               JSON.stringify({
                 id,
-                ...input.value,
+                ...value,
                 ...(before ? { revision: before.revision } : {}),
               }),
             )
@@ -316,14 +317,13 @@ export class Orders extends Model.Class {
                     answer.message.order.id !== id ||
                     answer.message.kind !== (ticket.order ? "amended" : "accepted") ||
                     answer.message.fill !== null ||
-                    answer.message.order.value.symbol !== input.value.symbol ||
-                    answer.message.order.value.side !== input.value.side ||
-                    answer.message.order.value.notional !== input.value.notional ||
-                    answer.message.order.value.timeInForce !== input.value.timeInForce ||
-                    answer.message.order.value.expiry !== input.value.expiry ||
-                    answer.message.order.value.note !== input.value.note ||
-                    (!ticket.order &&
-                      answer.message.order.value.limitPrice !== input.value.limitPrice)
+                    answer.message.order.value.symbol !== value.symbol ||
+                    answer.message.order.value.side !== value.side ||
+                    answer.message.order.value.notional !== value.notional ||
+                    answer.message.order.value.timeInForce !== value.timeInForce ||
+                    answer.message.order.value.expiry !== value.expiry ||
+                    answer.message.order.value.note !== value.note ||
+                    (!ticket.order && answer.message.order.value.limitPrice !== value.limitPrice)
                   ) {
                     orders.reject(new MessageError("order.id", "mismatched response"));
                     Realm.update(orders.realm, (_read, write) =>

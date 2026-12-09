@@ -286,7 +286,7 @@ export const makeOrderExchange = (
           if (rejected)
             return JSON.stringify({
               ok: false,
-              errors: { displayName: "The exchange reserves this name." },
+              errors: { displayName: "display_name_reserved" },
             });
           settings = received;
           return JSON.stringify({ ok: true, settings });

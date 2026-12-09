@@ -1,38 +1,52 @@
+import { Realm } from "@frondruntime/sorus";
+import { Form, type Field as FormField, type Issue } from "@frondruntime/sorus-form";
 import { useValue, useValues } from "@frondruntime/sorus-react";
-import { memo, useId } from "react";
+import { memo, useCallback, useId, useMemo } from "react";
 import type { Workspace } from "./desk.ts";
-import type { TextField } from "./form-field.ts";
 import type { WorkingOrder } from "./order-data.ts";
 import type { Orders } from "./orders.ts";
 import type { OrderTicket } from "./ticket.ts";
 
+/** A text or choice field of a form: its input, its disabled state, and its error in words. */
 export const Field = memo(function Field({
   field,
   label,
+  messageOf,
   choices,
-  disabled,
   onRender,
 }: {
-  readonly field: TextField;
+  readonly field: FormField<string, unknown>;
   readonly label: string;
+  readonly messageOf: (issue: Issue) => string;
   readonly choices?: readonly string[];
-  readonly disabled?: boolean;
   readonly onRender?: ((label: string) => void) | undefined;
 }) {
   onRender?.(label);
   const identifier = useId();
-  const [text, error] = useValues([field.$text, field.$error]);
+  const [text, issue, disabled] = useValues([field.$value, field.$error, field.$isDisabled]);
+  // The field's own callbacks are stable, so one untracked bind gives the
+  // focus target a submit or a rejection moves focus to, and the focus and
+  // blur the field records. Its values are read above with useValues: the
+  // desk has no RealmProvider for useSelect.
+  const { ref, onFocus, onBlur } = useMemo(
+    () => Realm.untracked(field.realm, (read) => Form.bind(read, field)),
+    [field],
+  );
+  const error = issue === undefined ? null : messageOf(issue);
   return (
     <label className="form-field" htmlFor={identifier}>
       {label}
       {choices ? (
         <select
+          ref={ref}
           id={identifier}
           aria-label={label}
           aria-invalid={error !== null}
           disabled={disabled}
           value={text}
-          onChange={(event) => field.set(event.currentTarget.value)}
+          onChange={(event) => field.change(event.currentTarget.value)}
+          onFocus={onFocus}
+          onBlur={onBlur}
         >
           {choices.map((choice) => (
             <option key={choice} value={choice}>
@@ -48,12 +62,15 @@ export const Field = memo(function Field({
         </select>
       ) : (
         <input
+          ref={ref}
           id={identifier}
           aria-label={label}
           aria-invalid={error !== null}
           disabled={disabled}
           value={text}
-          onInput={(event) => field.set(event.currentTarget.value)}
+          onInput={(event) => field.change(event.currentTarget.value)}
+          onFocus={onFocus}
+          onBlur={onBlur}
         />
       )}
       {error && <span role="alert">{error}</span>}
@@ -82,7 +99,10 @@ export const RuleMarks = memo(function RuleMarks({
 });
 const Conflicts = memo(function Conflicts({ ticket }: { readonly ticket: OrderTicket }) {
   const conflicts = useValue(ticket.$conflicts);
-  const [notional, limitPrice] = useValues([ticket.notional.$text, ticket.limitPrice.$text]);
+  const [notional, limitPrice] = useValues([
+    ticket.fields.notional.$value,
+    ticket.fields.limitPrice.$value,
+  ]);
   return (
     <>
       {(["notional", "limitPrice"] as const).map((key) =>
@@ -140,6 +160,8 @@ export const TicketForm = memo(function TicketForm({
   readonly onFieldRender?: (label: string) => void;
   readonly onRuleRender?: () => void;
 }) {
+  // One function for the ticket's life, so a field's memo holds across renders.
+  const messageOf = useCallback((issue: Issue) => ticket.messageOf(issue), [ticket]);
   return (
     <section aria-label="Order ticket" className="order-ticket">
       <header>
@@ -152,31 +174,41 @@ export const TicketForm = memo(function TicketForm({
       </header>
       <div className="form-grid">
         <Field
-          field={ticket.side}
+          field={ticket.fields.side}
           label="Side"
+          messageOf={messageOf}
           choices={["buy", "sell"]}
-          disabled={!!ticket.order}
           onRender={onFieldRender}
         />
-        <Field field={ticket.notional} label="Order notional" onRender={onFieldRender} />
-        <Field field={ticket.limitPrice} label="Limit price" onRender={onFieldRender} />
         <Field
-          field={ticket.timeInForce}
+          field={ticket.fields.notional}
+          label="Order notional"
+          messageOf={messageOf}
+          onRender={onFieldRender}
+        />
+        <Field
+          field={ticket.fields.limitPrice}
+          label="Limit price"
+          messageOf={messageOf}
+          onRender={onFieldRender}
+        />
+        <Field
+          field={ticket.fields.timeInForce}
           label="Time in force"
+          messageOf={messageOf}
           choices={["day", "date", "immediate"]}
-          disabled={!!ticket.order}
           onRender={onFieldRender}
         />
         <Field
-          field={ticket.expiry}
+          field={ticket.fields.expiry}
           label="Good till date"
-          disabled={!!ticket.order}
+          messageOf={messageOf}
           onRender={onFieldRender}
         />
         <Field
-          field={ticket.note}
+          field={ticket.fields.note}
           label="Note"
-          disabled={!!ticket.order}
+          messageOf={messageOf}
           onRender={onFieldRender}
         />
       </div>
