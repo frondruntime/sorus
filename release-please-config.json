@@ -7,18 +7,22 @@
   "packages": {
     "packages/sorus-core": {
       "package-name": "@frondruntime/sorus-core",
+      "release-as": "0.3.2",
       "component": "sorus-core"
     },
     "packages/sorus": {
       "package-name": "@frondruntime/sorus",
+      "release-as": "0.3.2",
       "component": "sorus"
     },
     "packages/sorus-effect": {
       "package-name": "@frondruntime/sorus-effect",
+      "release-as": "0.3.2",
       "component": "sorus-effect"
     },
     "packages/sorus-react": {
       "package-name": "@frondruntime/sorus-react",
+      "release-as": "0.3.2",
       "component": "sorus-react"
     },
     "packages/sorus-form": {
