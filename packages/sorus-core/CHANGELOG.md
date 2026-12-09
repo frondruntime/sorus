@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/frondruntime/sorus/compare/sorus-core-v0.3.1...sorus-core-v0.3.2) (2026-12-09)
+
+
+### Documentation
+
+* **sorus:** point agents at the TypeScript source each package ships ([#34](https://github.com/frondruntime/sorus/issues/34)) ([5bc3457](https://github.com/frondruntime/sorus/commit/5bc3457abfeb799a8c067e1908c98f7dbad71107))
+
 ## [0.3.1](https://github.com/frondruntime/sorus/compare/sorus-core-v0.3.0...sorus-core-v0.3.1) (2026-12-01)
 
 

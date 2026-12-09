@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-effect",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Sorus on Effect Schema: checked boxes, model classes, decoding, and Effect programs.",
   "license": "MIT",
   "author": {
@@ -57,7 +57,7 @@
     "bench:hermes-blackbox": "bun --conditions=source bench/hermes-blackbox.ts"
   },
   "peerDependencies": {
-    "@frondruntime/sorus": "0.3.1",
+    "@frondruntime/sorus": "0.3.2",
     "effect": "^4.1.0"
   },
   "devDependencies": {
