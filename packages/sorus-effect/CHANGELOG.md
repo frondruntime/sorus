@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0](https://github.com/frondruntime/sorus/compare/sorus-effect-v0.3.2...sorus-effect-v0.4.0) (2026-12-13)
+
+
+### Performance Improvements
+
+* **sorus-core:** faster graph walks and smaller cells, with cycle recovery fixes ([#37](https://github.com/frondruntime/sorus/issues/37)) ([41817a9](https://github.com/frondruntime/sorus/commit/41817a997ed918e2a87bd9681313cd0bb56c2ca6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @frondruntime/sorus bumped to 0.4.0
+    * @frondruntime/sorus-core bumped to 0.4.0
+  * peerDependencies
+    * @frondruntime/sorus bumped from 0.3.2 to 0.4.0
+
 ## [0.3.2](https://github.com/frondruntime/sorus/compare/sorus-effect-v0.3.1...sorus-effect-v0.3.2) (2026-12-09)
 
 
