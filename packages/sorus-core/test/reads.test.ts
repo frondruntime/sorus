@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { Graph, type Node, observerCount, readCell, readDerived, writeCell } from "../src/graph.ts";
+import {
+  Graph,
+  type Node,
+  observerCount,
+  readCell,
+  readDerived,
+  restoreCell,
+  writeCell,
+} from "../src/graph.ts";
 import { captureReports } from "./reports.ts";
 import { expectAtRest } from "./rest.ts";
 
@@ -29,7 +37,171 @@ const countTraversals = (node: Node) => {
   return counted;
 };
 
+describe("observed cache validity", () => {
+  test("fresh rows stay current across unrelated writes until the final release", () => {
+    const graph = new Graph();
+    const outside = graph.cell(0);
+    const cells = Array.from({ length: 256 }, () => graph.cell(1));
+    const rows = cells.map((cell) => graph.derived(() => readCell(cell) * 2));
+    const sum = graph.derived(() => rows.reduce((total, row) => total + readDerived(row), 0));
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(sum),
+      (value) => seen.push(value),
+    );
+    const second = graph.watch(() => readDerived(sum));
+    writeCell(outside, 1);
+    expect(readDerived(sum)).toBe(512);
+    const counted = countTraversals(sum);
+    second();
+    for (let turn = 2; turn <= 12; turn++) {
+      writeCell(outside, turn);
+      expect(readDerived(sum)).toBe(512);
+    }
+    expect(counted.traversals).toBe(0);
+    const last = cells.at(-1);
+    if (!last) throw new Error("missing row");
+    writeCell(last, 5);
+    expect(seen).toEqual([520]);
+    writeCell(outside, 13);
+    expect(readDerived(sum)).toBe(520);
+    stop();
+    writeCell(last, 6);
+    expect(readDerived(sum)).toBe(522);
+    expectAtRest(graph);
+  });
+
+  test("a repeated write reaches a value validated between two writes in a batch", () => {
+    const graph = new Graph();
+    const input = graph.cell(1);
+    const other = graph.cell(0);
+    const doubled = graph.derived(() => readCell(input) * 2);
+    const result = graph.derived(() => readDerived(doubled) + 1);
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(result),
+      (value) => seen.push(value),
+    );
+    graph.batch(() => {
+      writeCell(input, 2);
+      expect(readDerived(result)).toBe(5);
+      writeCell(other, 1);
+      expect(readDerived(result)).toBe(5);
+      writeCell(input, 3);
+      expect(readDerived(result)).toBe(7);
+      writeCell(input, 4);
+    });
+    expect(seen).toEqual([9]);
+    stop();
+    expectAtRest(graph);
+  });
+
+  test("a restore and a second write through a checked branch both reach its parent", () => {
+    const graph = new Graph();
+    const input = graph.cell(1);
+    const initial = input.version;
+    const row = graph.derived(() => readCell(input) % 2);
+    const total = graph.derived(() => readDerived(row) + 10);
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(total),
+      (value) => seen.push(value),
+    );
+    graph.batch(() => {
+      writeCell(input, 2);
+      restoreCell(input, 1, initial);
+      expect(readDerived(total)).toBe(11);
+      writeCell(input, 4);
+      expect(readDerived(total)).toBe(10);
+      restoreCell(input, 1, initial);
+      expect(readDerived(total)).toBe(11);
+    });
+    expect(seen).toEqual([]);
+    stop();
+    expectAtRest(graph);
+  });
+
+  test("a fallback follows an errored input through rollback and recovery", () => {
+    const graph = new Graph();
+    const input = graph.cell(1);
+    const initial = input.version;
+    const broken = graph.cell(true);
+    const row = graph.derived(() => {
+      const value = readCell(input);
+      if (readCell(broken)) throw new Error("offline");
+      return value;
+    });
+    const result = graph.derived(() => {
+      try {
+        return readDerived(row);
+      } catch {
+        return -1;
+      }
+    });
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(result),
+      (value) => seen.push(value),
+    );
+    graph.batch(() => {
+      writeCell(input, 2);
+      expect(readDerived(result)).toBe(-1);
+      restoreCell(input, 1, initial);
+    });
+    writeCell(broken, false);
+    expect(seen).toEqual([1]);
+    stop();
+    expectAtRest(graph);
+  });
+});
+
 describe("wide nested reads", () => {
+  test("a failed reordered run checks each nested read in linear work and keeps its unread tail", () => {
+    const graph = new Graph(() => {});
+    const width = 512;
+    const order = graph.cell(false);
+    const tail = graph.cell(0);
+    const cells = Array.from({ length: width }, (_, index) => graph.cell(index));
+    const backwards = cells.slice().reverse();
+    const sum = graph.derived(() => {
+      let total = Number(readCell(order));
+      for (const cell of cells) total += readCell(cell);
+      return total;
+    });
+    const counted = { traversals: 0 };
+    const seen: number[] = [];
+    let failing = false;
+    const stop = graph.watch(() => {
+      const reverse = readCell(order);
+      let total = 0;
+      for (const cell of reverse ? backwards : cells) {
+        total += readCell(cell);
+        if (failing) {
+          const edge = graph.active?.cursor;
+          if (!edge) throw new Error("missing edge");
+          countEdgeTraversals(edge, counted);
+        }
+      }
+      total += readDerived(sum);
+      if (failing) throw new Error("reordered");
+      seen.push(total + readCell(tail));
+    });
+
+    failing = true;
+    writeCell(order, true);
+    expect(counted.traversals).toBeGreaterThan(width);
+    expect(counted.traversals).toBeLessThan(6 * width);
+    expect(observerCount(tail)).toBe(1);
+    for (const cell of cells) expect(observerCount(cell)).toBe(2);
+    failing = false;
+    writeCell(tail, 1);
+    expect(seen).toEqual([width * (width - 1), width * (width - 1) + 2]);
+    stop();
+    expect(observerCount(tail)).toBe(0);
+    for (const cell of cells) expect(observerCount(cell)).toBe(0);
+    expectAtRest(graph);
+  });
+
   test("keeps first computed-then-source reads within the growth budget", () => {
     const countFirstRead = (width: number): number => {
       const graph = new Graph();

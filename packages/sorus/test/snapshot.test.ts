@@ -531,6 +531,31 @@ describe("snapshot keys named like Object.prototype members", () => {
 });
 
 describe("symbol keys and empty slots in a shape", () => {
+  test("a missing array slot rolls back the restore even when the error is caught", () => {
+    using realm = testRealm();
+    const shape = [Box.make(realm, 1), Box.make(realm, 2)];
+    const data = new Array<number>(2);
+    data[0] = 7;
+    Realm.update(realm, (read, write) => {
+      expect(codeOf(() => write.restore(shape, data))).toBe("sorus/restore-shape");
+      expect(read.snapshot(shape)).toEqual([1, 2]);
+    });
+    const stage = Stage.make(realm);
+    Stage.update(stage, (read, write) => {
+      expect(codeOf(() => write.restore(shape, data))).toBe("sorus/restore-shape");
+      expect(read.snapshot(shape)).toEqual([1, 2]);
+    });
+    Stage.apply(stage);
+    expect(Realm.untracked(realm, (read) => read.snapshot(shape))).toEqual([1, 2]);
+  });
+
+  test("an explicit undefined is a present array slot", () => {
+    using realm = testRealm();
+    const shape = [Box.make<number | undefined>(realm, 1)];
+    Realm.update(realm, (_read, write) => write.restore(shape, [undefined]));
+    expect(Realm.untracked(realm, (read) => read.snapshot(shape))).toEqual([undefined]);
+  });
+
   test("a symbol-keyed box is snapshotted, tracked, and restored", () => {
     using realm = testRealm();
     const key = Symbol("quantity");

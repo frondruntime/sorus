@@ -261,6 +261,18 @@ export const writeIn = (owner: ObservableRealm): Write => {
     ownBox("write", box).write(value);
     return undefined;
   };
+  const writeEndpoint = (box: Box<unknown>, value: unknown): void => {
+    const cell = ownBox("write", box);
+    const current = cell.peek();
+    if (Object.is(current, value)) return;
+    cell.verify(value, current);
+    if (cell.nextRecorded === undefined) owner.recordFirst(cell, current, cell.source.version);
+    else owner.record(cell, current);
+    const version = Object.is(cell.valueBefore, value)
+      ? cell.versionBefore
+      : owner.core.nextCellVersion();
+    cell.restore(value, version);
+  };
   const writer: Write = Object.assign(writeBox, {
     modify: <Value>(box: Box<Value>, recipe: (draft: Draft<Value>) => undefined): undefined => {
       ownBox("write.modify", box).modifyValue(recipe);
@@ -304,14 +316,14 @@ export const writeIn = (owner: ObservableRealm): Write => {
     replay: (record: UpdateRecord): undefined => {
       owner.assertWritable();
       owner.undoOnThrow(() => {
-        applyRecord(owner.place().read, writer, record, true, "write.replay");
+        applyRecord(owner.place().read, writer, writeEndpoint, record, true, "write.replay");
       });
       return undefined;
     },
     revert: (record: UpdateRecord): undefined => {
       owner.assertWritable();
       owner.undoOnThrow(() => {
-        applyRecord(owner.place().read, writer, record, false, "write.revert");
+        applyRecord(owner.place().read, writer, writeEndpoint, record, false, "write.revert");
       });
       return undefined;
     },

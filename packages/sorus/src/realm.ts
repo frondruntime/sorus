@@ -23,7 +23,8 @@ import {
 } from "@frondruntime/sorus-core";
 import {
   type AtomCell,
-  type BoxCell,
+  BoxCell,
+  ComputedValue,
   checkName,
   madeBySorus,
   names,
@@ -73,6 +74,8 @@ export interface WatchOptions<Value> extends ValueOptions<Value> {
   readonly immediate?: boolean;
 }
 
+type Selection<Value> = Computed<Value> | ((read: Read) => Value);
+
 /**
  * `Realm.watch`'s type: without `immediate`, `previous` is a `Value`; with
  * it, `previous` is `undefined` on the run at the call.
@@ -80,13 +83,13 @@ export interface WatchOptions<Value> extends ValueOptions<Value> {
 export interface Watch {
   <Value>(
     realm: Realm,
-    select: (read: Read) => Value,
+    select: Selection<Value>,
     effect: (value: Value, previous: Value) => undefined,
     options?: WatchOptions<Value> & { readonly immediate?: false },
   ): () => void;
   <Value>(
     realm: Realm,
-    select: (read: Read) => Value,
+    select: Selection<Value>,
     effect: (value: Value, previous: Value | undefined) => undefined,
     options: WatchOptions<Value>,
   ): () => void;
@@ -382,13 +385,21 @@ export class ObservableRealm implements Realm {
 
   /** Keeps `stop` for `Realm.dispose` and returns the stop to hand out, which forgets it. */
   register(label: string, stop: () => void): () => void {
+    // A completed handle can stay in a caller's cleanup list. Drop both
+    // the callback and the registry it shared with other live handles.
+    let registry: typeof this.registered | undefined = this.registered;
+    let release: (() => void) | undefined = stop;
     const entry = {
       label,
       // Forgotten once `stop` returns: one that throws stays kept, and
       // `Realm.dispose` stops it again.
       stop: () => {
-        stop();
-        this.registered.delete(entry);
+        const entries = registry;
+        if (entries === undefined || release === undefined) return;
+        release();
+        entries.delete(entry);
+        registry = undefined;
+        release = undefined;
       },
     };
     this.registered.add(entry);
@@ -994,13 +1005,34 @@ export const untracked = <Result>(realm: Realm, run: (read: Read) => Result): Re
  */
 export const watch: Watch = <Value>(
   realm: Realm,
-  select: (read: Read) => Value,
+  select: Selection<Value>,
   effect: (value: Value, previous: Value) => undefined,
   options?: WatchOptions<Value>,
 ): (() => void) => {
   const owner = realm as ObservableRealm;
   owner.assertOpen("a watch");
   const core = owner.core;
+  if (typeof select !== "function") {
+    if (!(select instanceof BoxCell || select instanceof ComputedValue)) {
+      throw new SorusUsageError(
+        "sorus/not-made-by-sorus",
+        "sorus: Realm.watch needs a selector, a box, or a computed value",
+      );
+    }
+    if (select.realm !== owner) throw otherRealmError("read", select.source, select.realm, owner);
+    if (options?.immediate !== true && options?.scheduler === undefined) {
+      checkName(options?.name);
+      return core.watch<Value>(
+        select.source,
+        effect,
+        options === undefined ? undefined : { equals: options.equals, label: options.name },
+      );
+    }
+    // These watches also have a pending or initial delivery. Keep their
+    // scheduling and error handling identical to a one-read selector.
+    const input = select;
+    select = (read) => read(input);
+  }
   if (options === undefined) {
     return core.watch(select, effect);
   }
@@ -1244,10 +1276,10 @@ export const autorun = (
     stopped = true;
     clean();
     throw error;
-  }
-  // The first run's updates go out now, not at the next landing.
-  if (owner.recordQueue !== undefined) {
-    drainRecords(owner);
+  } finally {
+    // An update can land before the first run throws. Deliver its record
+    // before the caller can stop listening in the catch.
+    if (owner.recordQueue !== undefined) drainRecords(owner);
   }
   return owner.register(scheduler === undefined ? "autorun" : "scheduled autorun", stop);
 };

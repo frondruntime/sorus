@@ -1068,6 +1068,11 @@ there too.
       an application runs without the tool. Rule 8 is not traded. The
       measure is Hermes: no hot path more than 5% slower than `main`, and
       memory no worse (the owner, 2026-11-25).
+      - One exception: a box with a live `Source.onObserved` hook takes
+        2,390 bytes on Hermes against 2,277 on 0.3.2, 112 more. The
+        list that gives a hook registered twice one removal costs 91, and
+        the hook field a cell gains after it is made costs 41. A cell with
+        no hook takes 157 bytes against 181 (the owner, 2026-12-13).
     - **Test 7, still open.** The conservative option is taken and
       recorded as "open", with the evidence that would change it.
       Conservative means, in order: the option that throws over the one
@@ -1623,6 +1628,16 @@ there too.
       shows it, and a `Release-As` footer sets the form version. `sorus-form`
       reads `@frondruntime/sorus/internal`, so a core release that changes
       that entry within `0.3.x` reaches the alpha's users.
+
+87. **A watch accepts a single source** (2026-12-13, experimental).
+    A box or computed value in the selector position means exactly one
+    tracked read. The same options, comparison, delivery and release apply
+    to both forms, including `Program.watchScoped`. An atom has no value.
+    A selector can depend on untracked state or change which source it
+    reads, so inferring this contract from one run would skip user code.
+    The caller declares it by passing the source (ruling 71, test 6).
+    Only a watch with a single fixed, current input skips selection.
+    Deferred and immediate delivery keep their existing scheduling paths.
 
 ## Build slices
 

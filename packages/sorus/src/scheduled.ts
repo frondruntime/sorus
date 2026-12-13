@@ -29,6 +29,11 @@ export type Scheduler = (run: () => void) => void;
  */
 const maximumOwnRuns = 100;
 
+/** The callback owns only this pending turn. Clear the link on every exit. */
+interface Schedule {
+  pending: ScheduledReaction | undefined;
+}
+
 /**
  * Throws where a scheduled run would read an update's partial state or run
  * inside a tracked read: in an update recipe, a computed value, a watch's
@@ -56,10 +61,12 @@ export class ScheduledReaction {
    * `undefined`. Each schedule hands out its own `run`, so a `run` of an
    * earlier schedule never takes a later one's turn.
    */
-  private schedule: object | undefined = undefined;
+  private schedule: Schedule | undefined = undefined;
   stopped = false;
   /** Inside `pass`: a notice now came from the run's own write. */
   private running = false;
+  /** A hook invoked a new schedule inline before this pass delivered. */
+  private repeat = false;
   private ownRuns = 0;
 
   constructor(
@@ -94,7 +101,7 @@ export class ScheduledReaction {
     } catch (error) {
       // The batch's settle threw, as a hook's write whose scheduler throws
       // does: the caller gets no stop, so nothing stays linked or scheduled.
-      this.schedule = undefined;
+      this.cancel();
       this.stopped = true;
       reaction.deactivate();
       throw error;
@@ -110,6 +117,12 @@ export class ScheduledReaction {
     // computed value does, leaves it running and still stoppable.
     this.reaction.deactivate();
     this.stopped = true;
+    this.cancel();
+  }
+
+  private cancel(): void {
+    if (this.schedule === undefined) return;
+    this.schedule.pending = undefined;
     this.schedule = undefined;
   }
 
@@ -136,50 +149,60 @@ export class ScheduledReaction {
       );
       return;
     }
-    const schedule = {};
+    const schedule: Schedule = { pending: this };
     this.schedule = schedule;
     try {
-      this.scheduler(() => this.run(schedule));
+      this.scheduler(ScheduledReaction.callback(schedule));
     } catch (error) {
       if (this.schedule === schedule) {
-        this.schedule = undefined;
+        this.cancel();
       }
       throw error;
     }
   };
 
+  // Creating this in notify also retains the enclosing arrow's receiver
+  // on JavaScriptCore, even after the turn no longer has an owner.
+  private static callback(schedule: Schedule): () => void {
+    return () => schedule.pending?.run();
+  }
+
   /**
-   * Runs the reaction for `schedule` if what it read changed. Does nothing
+   * Runs the pending reaction if what it read changed. Does nothing
    * once stopped, once its realm is no longer open, or for a schedule
    * already run. A call refused as not at rest leaves the schedule pending,
    * so a later call of the same `run` still runs it. An error goes to the
    * realm's `onError`, except in a settle, where a scheduler that calls
    * `run` at once has it reported as a watch's.
    */
-  private run(schedule: object): void {
-    if (this.schedule !== schedule) {
-      return;
-    }
+  private run(): void {
     const owner = this.owner;
     if (this.stopped || owner.status !== "open") {
-      this.schedule = undefined;
+      this.cancel();
       return;
     }
     assertAtRest(owner, this.label);
-    this.schedule = undefined;
+    this.cancel();
+    // A deferred select can start a hook that writes and schedules this
+    // reaction synchronously. Consume that turn now but deliver in order.
+    if (this.running) {
+      this.repeat = true;
+      return;
+    }
     const core = owner.core;
     const settling = core.depth !== 0;
     this.running = true;
     owner.scheduledRuns++;
     try {
-      if (this.reaction.changed()) {
-        this.pass(this.reaction);
-      }
-    } catch (error) {
-      if (settling) {
-        throw error;
-      }
-      core.reportAside(error);
+      do {
+        this.repeat = false;
+        try {
+          if (this.reaction.changed() && !this.stopped) this.pass(this.reaction);
+        } catch (error) {
+          if (settling) throw error;
+          core.reportAside(error);
+        }
+      } while (this.repeat && !this.stopped);
     } finally {
       owner.scheduledRuns--;
       this.running = false;

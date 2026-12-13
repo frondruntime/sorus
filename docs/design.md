@@ -87,12 +87,27 @@ The question is closed unless `Atom` changes on a write.
 - A write marks dependents dirty; nothing recomputes until read.
 - A reaction links to its sources only while active, so an unobserved derived
   value holds no subscriptions and can be collected.
+- A ring of derived values can keep every observer count positive after
+  its last watch stops. In a graph that has met a cycle, a subscription
+  that joins existing derived paths checks their reader lists together
+  for strongly connected components. A weak set remembers ring members.
+  When a member loses a reader and still has others, the core follows them
+  to a watch or active reaction. If none remains, it detaches the ring
+  and releases its inputs through the ordinary hook queue. The read lists
+  stay available for the next read. Each check takes time proportional
+  to the reader paths it visits.
 - A derived value with an equality cutoff stops propagation when its result is
   unchanged.
 - A derived value that throws caches the error and keeps the sources the
   throwing run read. Reads rethrow it until one of those sources changes.
 - A derived value that reads itself throws a cycle error. Only the value the
   cycle began at keeps it, with every read on the way to the cycle.
+- A watch given a box or computed value keeps its sole input on the watch.
+  Its first read establishes the link. Once validation has the input's
+  current value, delivery can advance that edge's version and compare the
+  result directly. A volatile input, an error, or extra links left by a
+  failed read require the full tracked run. A selector always runs its code
+  when its inputs change, even if its last run read just one source.
 - Watchers run after the write settles, in rounds, in the order they were
   marked; a watcher's writes run in the next round. A watcher's error is
   passed to the realm's `onError`, the host's `reportError` by default, and
@@ -116,8 +131,9 @@ The question is closed unless `Atom` changes on a write.
 
 How the core runs:
 
-- Each node is a plain object literal with no prototype, so every observer
-  kind shares one shape and cells and atoms share another. Functions take a
+- Each node starts as a plain object literal. Every observer kind shares
+  one shape. Cells and atoms start with a smaller common layout. They
+  gain a label or hooks only when needed. Functions take a
   node by its kind (`readCell`, `readDerived`, `writeCell`); the realm's
   box, computed value, and atom classes each call their own kind's read.
 - Each pair of a source and an observer is one edge. It sits in the
@@ -131,12 +147,47 @@ How the core runs:
   check, the run builds a membership index, even when it added no edge;
   repeated nested reads then take linear work over the run. Every run exit
   clears the index.
+- A branch switch keeps the old links until the run ends. Reconciliation
+  puts the stale suffix on the graph's mark stack and its one-based
+  positions on the sources. Marking and reconciliation never overlap.
+  Neither calls user code. A source read again keeps its subscription
+  and takes position zero. The final pass drops the remaining old links
+  and clears every position and array slot. The array keeps its capacity
+  for the next walk. A graph can reuse one discarded tail edge for the
+  next insertion before an existing
+  edge. Both endpoints and all links are cleared before storage. The
+  graph's entry in a weak map is created on the first such discard.
+  Appending an edge on the first run needs no lookup.
+- A sole watch or reaction on a derived value enters the queue in place
+  during marking. Its position among sibling paths stays the same.
+  At delivery, a single cell needs only a version comparison, since a
+  restore can undo the write that scheduled its observer. A dirty
+  computed value checks leading cells in read order before opening the
+  walk. The first change determines the reason for recomputing.
+- A stop function may outlive its realm. After unlinking it releases
+  the watch even if settling reports an error. A stop refused during a
+  compute keeps the watch for another attempt. Registered stops release
+  the callback and registry after successful removal. A hook remover
+  drops its references before cleanup, so reentry cannot remove a
+  replacement hook.
+- Only derived values enter the freshness walk. Each borrows its unused
+  `nextInRound` field to point back to the waiting parent. The root has no
+  parent, so a nested walk ends at its own root. Each return clears the
+  link and cursor before recomputing. An error clears every remaining
+  pair. A current child with a changed version decides its parent at once.
+  Equal versions continue in read order and volatile inputs still count.
 - A write bumps the source's version and the graph's clock, then marks
-  observers with a loop over a reused stack. A read whose node was checked at
-  the current clock returns at once. Otherwise it walks down to the first
-  source that changed, recomputing on the way back up.
+  observers with a loop over a reused stack. A result checked at the current
+  clock returns at once. Otherwise a read walks down to the first changed
+  source and recomputes on the way back up. If a full walk finds no change,
+  an observed value can stay current across unrelated writes. Each computed
+  input must already have that guarantee. A mark or the loss of the last
+  observer ends it. A read that extends validity inside a batch makes the
+  next write mark again, even when it writes the same source.
 - No step recurses except through user code: a compute that calls `get`.
   First computes and reentrant refreshes of cached values nest that way.
+  The outermost bounded read tries once before opening a retry loop.
+  The retries share the original walk and its first compute level.
   Past 256 nested stale reads, the read waits: every compute above it
   discards its unfinished result, and the outermost bounded read refreshes
   the value it stopped at from a shallow stack before retrying. A suspended
@@ -1195,13 +1246,11 @@ both fixed with tests:
 
 - **One kind of tail.** The edges past a run's cursor are all linked or all
   unlinked; the code checks only the first. Both bugs above broke this.
-- **Each source once per dependency list.** `Collection.reconcile` keys its scratch
-  slots (`staleEdge`, `staleStamp`) by source, and a second edge to the
-  same source would overwrite the first.
+- **Each source once per dependency list.** A second edge to the same
+  source would overwrite the first edge's position during reconciliation.
 - **Counters never wrap.** `clock`, versions, run numbers, `walk`,
-  `stamps`, and `hooksBegun` grow without bound and are compared in order;
-  0 and −1 are sentinels, and `Collection.reconcile` negates a stamp to mark a moved
-  edge. A port uses signed 64-bit integers.
+  and `hooksBegun` grow without bound and are compared in order.
+  0 and −1 are sentinels. A port uses signed 64-bit integers.
 - **A nested run has a higher number than the run around it.** `readBy >=
   run` means "read in this run or in one nested inside it", and `cycleRun >=
   run` means "this run or one nested inside it met a cycle".
@@ -1530,8 +1579,11 @@ The libraries with a scheduler have it for a reason tied to where they sit:
   such as Vue 3.6, decides when effects run.
 
 **The mechanism.** A scheduled watch or autorun is a `Reaction` notified
-when marked (`new Reaction(graph, onChange, label, "marked")`), a `pending`
-flag, and a `run` closure (`packages/sorus/src/scheduled.ts`). The settle
+when marked (`new Reaction(graph, onChange, label, "marked")`), a pending
+schedule and a `run` closure (`packages/sorus/src/scheduled.ts`). Each
+callback holds only its own schedule. Starting the run, canceling it
+or rejecting the schedule clears its link to the reaction. A run
+refused before it starts can still retry. The settle
 calls `onChange` for such a reaction without refreshing it; `onChange` calls
 the scheduler once per schedule. `run` refuses where values are partial
 (`sorus/scheduled-run-not-at-rest`), does nothing once stopped or once the

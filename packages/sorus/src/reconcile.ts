@@ -29,29 +29,41 @@ export const reconcile = <Item, Key>(
   options: ReconcileOptions<Item, Key>,
 ): ReadonlyArray<Item> => {
   const { keyOf, equals } = options;
-  const byKey = new Map<Key, Item>();
-  for (const item of previous) {
-    byKey.set(keyOf(item), item);
+  // Mark a held key as taken with -1. Only new keys need a separate set,
+  // so a refetch of the same keys builds one index and never grows it.
+  const byKey = new Map<Key, number>();
+  for (let index = 0; index < previous.length; index++) {
+    byKey.set(keyOf(previous[index] as Item), index);
   }
-  const seen = new Set<Key>();
-  const result: Array<Item> = [];
-  let unchanged = previous.length === next.length;
+  let added: Set<Key> | undefined;
+  let result = previous.length === next.length ? undefined : new Array<Item>(next.length);
   for (let index = 0; index < next.length; index++) {
     const item = next[index] as Item;
     const key = keyOf(item);
-    if (seen.has(key)) {
+    const position = byKey.get(key);
+    if (position === -1 || (position === undefined && added?.has(key))) {
       throw new SorusUsageError(
         "sorus/repeated-key",
         `sorus: reconcile: the key ${keyName(key)} appears twice`,
       );
     }
-    seen.add(key);
-    const kept = byKey.get(key) as Item;
-    const chosen = byKey.has(key) && (Object.is(kept, item) || equals(kept, item)) ? kept : item;
-    if (!Object.is(chosen, previous[index])) {
-      unchanged = false;
+    let chosen = item;
+    if (position === undefined) {
+      added ??= new Set();
+      added.add(key);
+    } else {
+      byKey.set(key, -1);
+      const kept = previous[position] as Item;
+      if (Object.is(kept, item) || equals(kept, item)) chosen = kept;
     }
-    result.push(chosen);
+    if (result === undefined) {
+      if (Object.is(chosen, previous[index])) continue;
+      result = new Array<Item>(next.length);
+      for (let before = 0; before < index; before++) {
+        result[before] = previous[before] as Item;
+      }
+    }
+    result[index] = chosen;
   }
-  return unchanged ? previous : result;
+  return result ?? previous;
 };

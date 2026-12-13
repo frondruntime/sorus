@@ -427,6 +427,41 @@ describe("a stage that fails on conflicts", () => {
     expect(conflict.observables).toEqual([$rows]);
   });
 
+  test("conflicts keep read order and report each observable once, even with equal names", () => {
+    using realm = testRealm();
+    const first = Box.make(realm, 0, { name: "price" });
+    const last = Box.make(realm, 0, { name: "price" });
+    const rows = Collection.make<number, number>(realm, { name: "rows", keyOf: (row) => row });
+    const left = Atom.make(realm);
+    const right = Atom.make(realm);
+    const pair = Computed.make(
+      realm,
+      (read) => {
+        read(left);
+        read(right);
+        return 1;
+      },
+      { name: "pair" },
+    );
+    const stage = Stage.make(realm, { conflicts: "fail" });
+    Stage.read(stage, (read) => {
+      read(first);
+      read(rows.rows);
+      read(pair);
+      read(last);
+    });
+    Realm.update(realm, (_read, write) => {
+      write(last, 1);
+      write.changed(left);
+      write.changed(right);
+      write.upsert(rows, 1);
+      write(first, 1);
+    });
+    const conflict = conflictOf(() => Stage.apply(stage));
+    expect(conflict.changed).toEqual(["price", "rows", "pair", "price"]);
+    expect(conflict.observables).toEqual([first, rows, pair, last]);
+  });
+
   test("an atom it read that changed since conflicts", () => {
     using realm = testRealm();
     const $outside = Atom.make(realm);

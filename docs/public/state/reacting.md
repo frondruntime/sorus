@@ -19,6 +19,11 @@ stop: the Escape listener exists only while the composer holds a reply.
 
 ## Rules
 
+- To watch one box or computed value, pass it directly as the second
+  argument to `Realm.watch` or `Program.watchScoped`. This has the same
+  effect as a selector that reads just that value. Use a selector to
+  transform a value, read several sources, or change which source is read.
+  An atom has no value to deliver.
 - Reads are tracked in a computed value, a computed function, a watch's
   select, an autorun, and `useSelect`. An update, `Realm.untracked`, a
   watch's effect, and a hook read without tracking and subscribe nothing.

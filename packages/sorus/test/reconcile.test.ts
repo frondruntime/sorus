@@ -79,6 +79,15 @@ describe("reconcile", () => {
     ).toThrow("reconcile: the key a appears twice");
   });
 
+  test("rejects a repeated held key even when its previous item was undefined", () => {
+    const previous = [undefined];
+    const options = { keyOf: () => NaN, equals: () => true };
+    expect(Collection.reconcile(previous, [1], options)).toBe(previous);
+    expect(() => Collection.reconcile(previous, [1, 2], options)).toThrow(
+      "reconcile: the key NaN appears twice",
+    );
+  });
+
   test("names a repeated key with no string form by its type", () => {
     const key: unknown = Object.create(null);
     expect(() =>

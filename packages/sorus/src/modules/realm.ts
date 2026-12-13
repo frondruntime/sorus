@@ -34,7 +34,7 @@ export interface RealmModule {
   readonly onUpdate: typeof onUpdate;
   /** Reads without tracking, from an event handler or a test. */
   readonly untracked: typeof untracked;
-  /** Runs `effect` after each change to what `select` reads. */
+  /** Runs `effect` after each change to a box, a computed value, or a selector's result. */
   readonly watch: typeof watch;
   /** Runs `body` now and again after each change to what it read. */
   readonly autorun: typeof autorun;

@@ -59,6 +59,32 @@ describe("graph checker", () => {
     expect(checkGraph([sum])).toContain("derived sum: dirty with no observer");
   });
 
+  test("an old edge position cannot survive reconciliation", () => {
+    const { sum } = build();
+    sum.staleStamp = 1;
+    expect(checkGraph([sum])).toContain("derived sum: a stale edge position at rest");
+  });
+
+  test("a walk parent left behind fails even with a clear cursor", () => {
+    const { sum } = build();
+    sum.nextInRound = sum;
+    expect(checkGraph([sum])).toContain("derived sum: a round or walk link at rest");
+  });
+
+  test("an unfinished insertion fails even with a clear cursor", () => {
+    const { sum } = build();
+    sum.added = true;
+    expect(checkGraph([sum])).toContain("derived sum: added edges still pending at rest");
+  });
+
+  test("an observed derived value needs a path from a live observer", () => {
+    const { sum } = build();
+    const watcher = sum.observersHead?.observer;
+    if (watcher === undefined) throw new Error("missing watcher");
+    watcher.linked = false;
+    expect(checkGraph([sum])).toContain("derived sum: observed without a live watcher or reaction");
+  });
+
   test("an atom whose volatile mark disagrees with its observers fails", () => {
     const graph = new Graph();
     const atom = graph.atom();

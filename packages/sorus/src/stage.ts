@@ -247,6 +247,8 @@ export class StageState implements Stage {
   readonly conflicts: "replay" | "fail";
   /** The value of each box this stage wrote, a collection's key order among them. */
   boxes = new Map<BoxCell<unknown>, unknown>();
+  /** Boxes whose last overlay write restored a record's exact object. */
+  endpoints: Map<BoxCell<unknown>, true> | undefined = undefined;
   /**
    * The rows of each collection this stage wrote: a patch over the rows
    * beneath as they were at its first write, made without a copy.
@@ -391,6 +393,7 @@ const close = (state: StageState, status: "applied" | "dropped"): void => {
   }
   state.status = status;
   state.boxes = new Map();
+  state.endpoints = undefined;
   retirePatches(state);
   state.rows = new Map();
   state.rowWrites = new Map();
@@ -683,12 +686,21 @@ const setBox = (
   session: Session,
   box: BoxCell<unknown>,
   value: unknown,
+  endpoint = false,
 ): void => {
   const boxes = state.boxes;
   const had = boxes.has(box);
   const prior = boxes.get(box);
   session.journal.step(restoreEntry, boxes, box, had ? prior : missing);
   boxes.set(box, value);
+  const wasEndpoint = state.endpoints?.has(box) ?? false;
+  if (endpoint !== wasEndpoint) {
+    state.endpoints ??= new Map();
+    const endpoints = state.endpoints;
+    session.journal.step(restoreEntry, endpoints, box, wasEndpoint ? true : missing);
+    if (endpoint) endpoints.set(box, true);
+    else endpoints.delete(box);
+  }
   changedOverlay(state);
 };
 
@@ -947,6 +959,13 @@ const stageWriter = (state: StageState, session: Session, reader: Read): Write =
     writeValue(ownBox("write", box), value);
     return undefined;
   };
+  const writeEndpoint = (box: Box<unknown>, value: unknown): void => {
+    const cell = ownBox("write", box);
+    const current = boxValue(state, cell, state.reads !== undefined);
+    if (Object.is(current, value)) return;
+    cell.verify(value, current);
+    setBox(state, session, cell, value, true);
+  };
   const writer: Write = Object.assign(writeBox, {
     modify: <Value>(box: Box<Value>, recipe: (draft: Draft<Value>) => undefined): undefined => {
       const cell = ownBox("write.modify", box);
@@ -992,14 +1011,14 @@ const stageWriter = (state: StageState, session: Session, reader: Read): Write =
     replay: (record: UpdateRecord): undefined => {
       open("write.replay");
       undoOnThrow(state, session, () => {
-        applyRecord(reader, writer, record, true, "write.replay");
+        applyRecord(reader, writer, writeEndpoint, record, true, "write.replay");
       });
       return undefined;
     },
     revert: (record: UpdateRecord): undefined => {
       open("write.revert");
       undoOnThrow(state, session, () => {
-        applyRecord(reader, writer, record, false, "write.revert");
+        applyRecord(reader, writer, writeEndpoint, record, false, "write.revert");
       });
       return undefined;
     },
@@ -1147,19 +1166,21 @@ const prepareLanding = (state: StageState, stack?: Stack): (() => void) => {
   const prepareBox = <Value>(box: BoxCell<Value>, value: Value): Value => {
     const current = peekCell(box.source);
     if (Object.is(current, value)) return current;
+    const exact = state.endpoints?.has(box as BoxCell<unknown>) === true;
+    const matches = exact ? Object.is : box.source.equals;
     let version: number | undefined;
     if (
       box.nextRecorded !== undefined &&
       box.versionBefore !== box.source.version &&
-      box.source.equals(box.valueBefore as Value, value)
+      matches(box.valueBefore as Value, value)
     ) {
       value = box.valueBefore as Value;
       version = box.versionBefore;
-    } else if (box.source.equals(current, value)) {
+    } else if (matches(current, value)) {
       return current;
     }
     if (version === undefined && stack !== undefined) {
-      const shown = stack.shownMatch(box as BoxCell<unknown>, value);
+      const shown = stack.shownMatch(box as BoxCell<unknown>, value, exact);
       if (shown !== undefined) {
         value = shown.value as Value;
         version = shown.version;
@@ -1210,11 +1231,18 @@ export const findConflict = (state: StageState): StageConflictError | undefined 
   if (reads === undefined) return undefined;
   const changed: Array<string> = [];
   const observables: Array<object> = [];
+  let reported: Set<object> | undefined;
   for (const [box, read] of reads) {
-    if (readVersion(box) !== read.version && !observables.includes(read.observable)) {
-      observables.push(read.observable);
-      changed.push(describeRead(read.observable, box));
+    if (readVersion(box) === read.version) continue;
+    // The map already lists each cell once. Only a collection or computed
+    // value can stand for several cells in the report.
+    if (read.observable !== box) {
+      reported ??= new Set();
+      if (reported.has(read.observable)) continue;
+      reported.add(read.observable);
     }
+    observables.push(read.observable);
+    changed.push(describeRead(read.observable, box));
   }
   return changed.length > 0 ? new StageConflictError(state.name, changed, observables) : undefined;
 };
@@ -1222,6 +1250,7 @@ export const findConflict = (state: StageState): StageConflictError | undefined 
 /** Empties a visible stage's overlay before a replay fills it again. */
 export const clearOverlay = (state: StageState): void => {
   state.boxes = new Map();
+  state.endpoints = undefined;
   retirePatches(state);
   state.rows = new Map();
   state.rowWrites = new Map();

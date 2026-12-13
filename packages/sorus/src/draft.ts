@@ -370,7 +370,18 @@ const draftHandler: ProxyHandler<object> = {
     if (Object.hasOwn(copy, key) && Object.is(copy[key], value)) {
       return true;
     }
-    copy[key] = value;
+    if (key === "__proto__") {
+      // The inherited setter would change the copy's prototype and leave
+      // an assigned draft outside the own keys that finalization visits.
+      Object.defineProperty(copy, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      copy[key] = value;
+    }
     state.touched.add(key);
     markModified(state);
     return true;
