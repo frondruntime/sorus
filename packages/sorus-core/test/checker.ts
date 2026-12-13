@@ -79,11 +79,31 @@ export const reachable = (roots: Iterable<Node>): Set<Node> => {
 export const checkGraph = (roots: Iterable<Node>): Array<string> => {
   const problems: Array<string> = [];
   const nodes = reachable(roots);
+  // A ring can have correct local counts after the last real watcher stops.
+  // Walk from every live observer to check who still needs each derived value.
+  const live = new Set<Node>();
+  for (const node of nodes) {
+    if (isObserver(node) && !isSource(node) && node.linked) live.add(node);
+  }
+  for (const node of live) {
+    if (!isObserver(node)) continue;
+    for (let edge = dependencies(node); edge !== undefined; edge = edge.nextDependency) {
+      if (edge.linked) live.add(edge.source);
+    }
+  }
+  for (const node of nodes) {
+    if (kindOf(node) === "derived" && node.observers > 0 && !live.has(node)) {
+      problems.push(`${describe(node)}: observed without a live watcher or reaction`);
+    }
+  }
   /** Every edge in some source's observer list. */
   const listed = new Set<EdgeView>();
   for (const node of nodes) {
     if (!isSource(node)) {
       continue;
+    }
+    if (node.staleStamp !== 0) {
+      problems.push(`${describe(node)}: a stale edge position at rest`);
     }
     let count = 0;
     let previous: EdgeView | undefined;
@@ -135,6 +155,12 @@ export const checkGraph = (roots: Iterable<Node>): Array<string> => {
     }
     if (node.cursor !== undefined) {
       problems.push(`${describe(node)}: a cursor at rest`);
+    }
+    if (node.nextInRound !== undefined) {
+      problems.push(`${describe(node)}: a round or walk link at rest`);
+    }
+    if (node.added) {
+      problems.push(`${describe(node)}: added edges still pending at rest`);
     }
     if (kindOf(node) === "derived" && node.linked && node.observers === 0) {
       problems.push(`${describe(node)}: dirty with no observer`);

@@ -323,6 +323,7 @@ const movedSince = (
 export const applyRecord = (
   read: Read,
   write: Write,
+  writeEndpoint: (box: Box<unknown>, value: unknown) => void,
   record: UpdateRecord,
   forward: boolean,
   verb: string,
@@ -375,7 +376,9 @@ export const applyRecord = (
     }
   }
   for (const change of record.boxes) {
-    write(change.box, forward ? change.after : change.before);
+    // The next record checks this endpoint by identity, even when a
+    // normal write would retain another value under the box's equals.
+    writeEndpoint(change.box, forward ? change.after : change.before);
   }
   for (const atom of record.atoms) {
     write.changed(atom);
@@ -480,7 +483,9 @@ export const takeRecord = (realm: ObservableRealm): void => {
   if (collections !== undefined) {
     realm.recordedCollections = undefined;
     for (const collection of collections) {
-      if (collection.registeredInUpdate() && heard === undefined) {
+      // Only the listener whose registration opened this update has a
+      // snapshot. Any listener it added during replay is nested.
+      if (collection.registeredInUpdate() && !Object.is(collection, heard?.collection)) {
         registered.push(collection as unknown as Collection<unknown, unknown>);
       }
       const change = collection.takeChange(stack);
@@ -522,10 +527,10 @@ export const takeRecord = (realm: ObservableRealm): void => {
     atoms: Object.freeze(atoms === undefined ? [] : [...atoms]),
   });
   madeRecords.add(record);
-  if (heard !== undefined) {
-    registrationRecords.set(record, heard);
-  } else if (registered.length > 0) {
+  if (registered.length > 0) {
     registeredIn.set(record, registered);
+  } else if (heard !== undefined) {
+    registrationRecords.set(record, heard);
   }
   const queued: QueuedRecord = { record, listeners: taking };
   if (realm.recordQueue === undefined) {

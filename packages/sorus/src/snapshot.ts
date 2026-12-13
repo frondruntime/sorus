@@ -522,6 +522,10 @@ const restoreOf = (
           }
           continue;
         }
+        // An empty slot would otherwise write undefined into a plain box.
+        if (!(index in data)) {
+          throw keysError(path, [String(index)], []);
+        }
         restoreOf(read, write, shape[index], data[index], atIndex(path, index), on);
       }
     } else if (isPlainObject(shape)) {

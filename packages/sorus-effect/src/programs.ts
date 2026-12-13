@@ -71,13 +71,13 @@ export const createRealmScoped = (
 export interface WatchScoped {
   <Value>(
     realm: Realm,
-    select: (read: Read) => Value,
+    select: Computed<Value> | ((read: Read) => Value),
     effect: (value: Value, previous: Value) => Effect.Effect<void>,
     options?: WatchOptions<Value> & { readonly immediate?: false },
   ): Effect.Effect<void, never, Scope.Scope>;
   <Value>(
     realm: Realm,
-    select: (read: Read) => Value,
+    select: Computed<Value> | ((read: Read) => Value),
     effect: (value: Value, previous: Value | undefined) => Effect.Effect<void>,
     options: WatchOptions<Value>,
   ): Effect.Effect<void, never, Scope.Scope>;
@@ -100,7 +100,7 @@ export interface WatchScoped {
  */
 export const watchScoped: WatchScoped = <Value>(
   realm: Realm,
-  select: (read: Read) => Value,
+  select: Computed<Value> | ((read: Read) => Value),
   effect: (value: Value, previous: Value) => Effect.Effect<void>,
   options?: WatchOptions<Value>,
 ): Effect.Effect<void, never, Scope.Scope> =>

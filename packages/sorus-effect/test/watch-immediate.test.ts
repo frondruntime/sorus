@@ -1,6 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Queue, Schema } from "effect";
-import { Box, Program, Realm } from "../src/index.ts";
+import { Box, Program, Realm, Source } from "../src/index.ts";
+
+test("a scoped watch accepts a box directly and unlinks on scope exit", async () => {
+  const realm = Realm.make();
+  const input = Box.make(realm, 1);
+  const pair = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const ran = yield* Queue.unbounded<[number, number]>();
+        yield* Program.watchScoped(realm, input, (value, previous) =>
+          Queue.offer(ran, [value, previous]).pipe(Effect.asVoid),
+        );
+        Realm.update(realm, (_, write) => write(input, 2));
+        return yield* Queue.take(ran);
+      }),
+    ),
+  );
+  expect(pair).toEqual([2, 1]);
+  expect(Source.inspect(input).observers).toBe(0);
+});
 
 /**
  * `{ immediate: true }` with Effect: `Program.watchScoped` runs its effect for

@@ -1239,3 +1239,18 @@ describe("useSelect hands its function read", () => {
     expect(element.textContent).toBe("not positive");
   });
 });
+
+test("useValue renders changes between positive and negative zero", () => {
+  const realm = Realm.make();
+  const source = Box.make(realm, 0);
+  function Sign() {
+    return <span>{Object.is(useValue(source), -0) ? "-0" : "0"}</span>;
+  }
+  const view = mount(<Sign />);
+  for (const value of [-0, 0]) {
+    act(() => {
+      Realm.update(realm, (_, write) => write(source, value));
+    });
+    expect(view.textContent).toBe(Object.is(value, -0) ? "-0" : "0");
+  }
+});

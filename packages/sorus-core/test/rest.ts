@@ -21,6 +21,8 @@ export const expectAtRest = (graph: Graph): void => {
     depth: graph.depth,
     openBatches: graph.openBatches,
     walkDepth: graph.walkDepth,
+    retainedEdges: graph.markStack.some((edge) => edge !== undefined),
+    cycleReads: graph.cycleReads,
     scheduled: graph.dueHead,
     hooksDue: graph.hooksDue.length,
   }).toEqual({
@@ -32,6 +34,8 @@ export const expectAtRest = (graph: Graph): void => {
     depth: 0,
     openBatches: 0,
     walkDepth: 0,
+    retainedEdges: false,
+    cycleReads: undefined,
     scheduled: undefined,
     hooksDue: 0,
   });

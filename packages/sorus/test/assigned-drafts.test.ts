@@ -638,6 +638,26 @@ describe("a draft copies the value it was given", () => {
     ]);
   });
 
+  test("moving a draft to __proto__ keeps it as an own entry and finalizes it", () => {
+    using realm = testRealm();
+    const original = { item: { count: 1 } };
+    const $state = Box.make<Record<string, { count: number }>>(realm, original);
+    Realm.update(realm, (_read, write) => {
+      write.modify($state, (draft) => {
+        const item = draft["item"];
+        if (item === undefined) throw new Error("missing item");
+        item.count++;
+        draft["__proto__"] = item;
+        delete draft["item"];
+      });
+    });
+    const after = Realm.untracked(realm, (read) => read($state));
+    expect(Object.getPrototypeOf(after)).toBe(Object.prototype);
+    expect(Object.keys(after)).toEqual(["__proto__"]);
+    expect(after["__proto__"]?.count).toBe(2);
+    expect(original.item.count).toBe(1);
+  });
+
   test("a null-prototype dictionary stays one, and a symbol key stays", () => {
     using realm = testRealm();
     const tag = Symbol("tag");

@@ -987,3 +987,38 @@ describe("a watch its comparator stops", () => {
     });
   }
 });
+
+test("an inline schedule during a deferred select follows that select's effect", () => {
+  using realm = testRealm();
+  const enabled = Box.make(realm, false);
+  const price = Box.make(realm, 1);
+  const remove = Source.onObserved(price, () => {
+    set(realm, price, 2);
+  });
+  const seen: Array<[number, number]> = [];
+  let first: (() => void) | undefined;
+  const stop = Realm.watch(
+    realm,
+    (read) => (read(enabled) ? read(price) : 0),
+    (next, previous) => {
+      seen.push([next, previous]);
+    },
+    {
+      scheduler: (run) => {
+        if (first === undefined) first = run;
+        else run();
+      },
+    },
+  );
+  Realm.update(realm, (_, write) => write(enabled, true));
+  first?.();
+  expect(seen).toEqual([
+    [1, 0],
+    [2, 1],
+  ]);
+  set(realm, price, 1);
+  expect(seen.at(-1)).toEqual([1, 2]);
+  stop();
+  remove();
+  expectRealmAtRest(realm);
+});

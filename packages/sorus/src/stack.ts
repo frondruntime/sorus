@@ -307,10 +307,12 @@ export class Stack implements VisibleStack {
   shownMatch(
     box: BoxCell<unknown>,
     value: unknown,
+    exact: boolean,
   ): { readonly value: unknown; readonly version: number } | undefined {
     const under = this.boxes.get(box);
     if (under === undefined) return undefined;
-    return Object.is(under.shownValue, value) || box.source.equals(under.shownValue, value)
+    return Object.is(under.shownValue, value) ||
+      (!exact && box.source.equals(under.shownValue, value))
       ? { value: under.shownValue, version: under.shownVersion }
       : undefined;
   }
@@ -509,7 +511,7 @@ export class Stack implements VisibleStack {
     readonly atoms: Set<AtomCell>;
   } {
     const core = this.realm.core;
-    const top = new Map<BoxCell<unknown>, unknown>();
+    const top = new Map<BoxCell<unknown>, StageState>();
     const topRows = new Map<
       KeyedCollection<unknown, unknown>,
       { rows: ReadonlyMap<unknown, unknown>; readonly keys: Set<unknown> }
@@ -517,7 +519,7 @@ export class Stack implements VisibleStack {
     const atoms = new Set<AtomCell>();
     for (const stage of this.stages) {
       if (!stage.showing) continue;
-      for (const [box, value] of stage.boxes) top.set(box, orderValue(value));
+      for (const box of stage.boxes.keys()) top.set(box, stage);
       for (const [collection, rows] of stage.rows) {
         const entry = topRows.get(collection);
         if (entry === undefined) {
@@ -533,17 +535,26 @@ export class Stack implements VisibleStack {
       for (const atom of stage.atoms) atoms.add(atom);
     }
     const boxes = new Map<BoxCell<unknown>, UnderBox>();
-    const settle = (box: BoxCell<unknown>, value: unknown, fresh: boolean): void => {
+    const settle = (box: BoxCell<unknown>, value: unknown, fresh: boolean, exact = false): void => {
       const baseValue = peekCell(box.source);
       const baseVersion = box.source.version;
       const previous = this.boxes.get(box);
       let shownValue = value;
       let shownVersion: number;
-      if (previous !== undefined && !fresh && same(this.realm, box, previous.shownValue, value)) {
+      if (
+        previous !== undefined &&
+        !fresh &&
+        (exact
+          ? Object.is(previous.shownValue, value)
+          : same(this.realm, box, previous.shownValue, value))
+      ) {
         // The value shown before stays, with its version: nobody reruns.
         shownValue = previous.shownValue;
         shownVersion = previous.shownVersion;
-      } else if (!fresh && same(this.realm, box, baseValue, value)) {
+      } else if (
+        !fresh &&
+        (exact ? Object.is(baseValue, value) : same(this.realm, box, baseValue, value))
+      ) {
         shownValue = baseValue;
         shownVersion = baseVersion;
       } else {
@@ -551,7 +562,8 @@ export class Stack implements VisibleStack {
       }
       boxes.set(box, { baseValue, baseVersion, shownValue, shownVersion });
     };
-    for (const [box, value] of top) settle(box, value, false);
+    for (const [box, stage] of top)
+      settle(box, orderValue(stage.boxes.get(box)), false, stage.endpoints?.has(box));
     const rows = new Map<KeyedCollection<unknown, unknown>, UnderRows>();
     for (const [collection, { rows: staged, keys }] of topRows) {
       // The rows held change in place, at the keys the stack wrote alone.

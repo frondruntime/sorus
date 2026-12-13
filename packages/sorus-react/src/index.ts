@@ -249,7 +249,7 @@ class SourceCapture<Result> implements HookCapture<Result> {
     }
     const graph = this.graph;
     this.clock = graph === undefined ? 0 : graph.clock;
-    if (next === this.result) {
+    if (Object.is(next, this.result)) {
       return false;
     }
     this.result = next;

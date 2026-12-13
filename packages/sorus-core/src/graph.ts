@@ -10,7 +10,8 @@
  *   the functions in the public section take it by kind.
  * - An edge is in its source's observer list exactly while its observer is
  *   observed (`observers > 0`, a live watch, or an active reaction).
- * - A node is current (`checkedAt === clock`) only if it holds a value no
+ *   At rest every observed derived value has a path to a watch or reaction.
+ * - A node is current (`checkedAt === clock` or live) only if it holds a value no
  *   source can have changed since, and it is neither volatile nor thrown.
  *   Thrown and volatile nodes are never current, so their reads take the
  *   slow branch and nothing on the cached branch asks about them.
@@ -23,8 +24,9 @@
  *   appending a new one.
  * - A mark is skipped only when every observer of the node was marked by the
  *   same write and no link was added since (`markFloor` moves on every link
- *   and at every settle step). A whole source's mark is skipped only when it
- *   was the last source marked and the floor has not moved since.
+ *   and settle step, and when a walk extends validity beyond the clock).
+ *   A whole source's mark is skipped only when it was the last source
+ *   marked and the floor has not moved since.
  * - Every version number comes from one graph counter and is never issued
  *   twice, so a restored cell version is safe.
  */
@@ -316,7 +318,7 @@ class CycleError extends SorusUsageError {
 
 /**
  * A read of `origin` mid-run. The run that read it, and each run around it,
- * drops its links back as it ends, even if its compute catches the error, and
+ * rejects new links back as it ends, even if its compute catches the error, and
  * ends volatile: a value made from one the cycle empties is never current, so
  * each read walks it until it computes with no cycle.
  */
@@ -358,6 +360,8 @@ interface BegunHook {
 interface Hooks {
   /** The hooks, in the order they were added. */
   readonly starts: Array<Start>;
+  /** One shared removal per live registration, in the same order as starts. */
+  readonly removers: Array<() => void>;
   /** The hooks that have begun, in the order they began. */
   readonly begun: Array<Start>;
   /** The cleanup of each hook in `begun`, at the same index. */
@@ -410,19 +414,19 @@ const reportHidden = (error: unknown): void => {
 };
 
 /**
- * One type for every kind, in two shapes:
+ * One type for every kind, in two initial shapes:
  *
  * - a cell or an atom: the common fields (kind through graph) and the source
- *   fields (readBy through hooks);
- * - every other kind: all fields. A derived value never uses `effect`,
- *   `nextDue`, or `nextInRound`, and keeps its dirty mark in `linked`; a
- *   watch, a reaction, or a pending node never uses the source fields, but
- *   one shape keeps every observer-side property read monomorphic, which is
+ *   fields (readBy through hooks). The label and hooks take space only
+ *   on first use.
+ * - every other kind: the full layout. A derived value never uses `effect`
+ *   or `nextDue`. It keeps its dirty mark in `linked` and its walk parent
+ *   in `nextInRound`. A watch, reaction or pending node skips the source
+ *   fields. One shape keeps every observer-side property read monomorphic, which is
  *   worth the bytes (measured on Hermes).
  *
- * A field outside a node's shape is never read on it: every such read is
- * behind a kind check. Nodes are made by the plain object literals below,
- * never by `new` and with no prototype: on Hermes a literal is sized to its
+ * Kind checks guard observer-only fields. Nodes are made by the plain
+ * object literals below. On Hermes a literal is sized to its
  * fields, while assigned fields grow the storage in steps and leave the old
  * storage as garbage; on V8 a literal that sets `__proto__` goes through a
  * runtime call, which made making and disposing nodes five times slower.
@@ -443,19 +447,24 @@ export interface Node {
   observersHead: Edge | undefined;
   observersTail: Edge | undefined;
   observers: number;
-  /** Run-end reconcile scratch: the stale edge of this source and the reconcile that stamped it. */
+  /** Kept for compatibility. Reconciliation now stores edges on the graph. */
   staleEdge: Edge | undefined;
+  /** One-based position in the old suffix during reconciliation. Zero at rest. */
   staleStamp: number;
   hooks: Hooks | undefined;
 
+  /** Last clock at which a successful nonvolatile result was checked. */
   checkedAt: number;
+  /** Last invalidation clock, or -1 before the first mark. */
+  markedAt: number;
+  /** An observed result proven current until a mark or detach. */
+  live?: boolean;
   /** The clock at which a volatile or thrown result was checked in `walkedAt`. */
   walkedClock: number;
-  markedAt: number;
   dependenciesHead: Edge | undefined;
   cursor: Edge | undefined;
   compute: ((argument: never) => unknown) | undefined;
-  /** The source whose change made the last run, `undefined` for a first run. */
+  /** For a derived value, the source of its last change. For a fixed watch, its sole input. */
   cause: Node | undefined;
   /**
    * `EMPTY` before a run is kept, `VALUE` while a value is, `ERROR` while an
@@ -478,7 +487,8 @@ export interface Node {
   nextDue: Node | undefined;
   /**
    * The next watcher of the round being run, `endOfDue` for the last, or
-   * `undefined` while this one is not waiting in it.
+   * `undefined` while this one is not waiting in it. A derived value instead
+   * points to the parent waiting for its version during a freshness walk.
    */
   nextInRound: Node | undefined;
   /**
@@ -503,19 +513,12 @@ export interface Node {
 }
 
 /** A cell or an atom. */
-const makeSource = (
-  graph: Graph,
-  kind: number,
-  value: unknown,
-  equals: Equals<unknown>,
-  label: string | undefined,
-): Node =>
+const makeSource = (graph: Graph, kind: number, value: unknown, equals: Equals<unknown>): Node =>
   ({
     kind,
     version: 0,
     value,
     equals,
-    label,
     volatile: kind === ATOM,
     walkedAt: 0,
     graph,
@@ -523,9 +526,30 @@ const makeSource = (
     observersHead: undefined,
     observersTail: undefined,
     observers: 0,
-    staleEdge: undefined,
     staleStamp: 0,
-    hooks: undefined,
+  }) as Node;
+
+/** A cell made with a label: the literal holds the field, so none is added later. */
+const makeLabeledCell = (
+  graph: Graph,
+  value: unknown,
+  equals: Equals<unknown>,
+  label: string,
+): Node =>
+  ({
+    kind: CELL,
+    version: 0,
+    value,
+    equals,
+    label,
+    volatile: false,
+    walkedAt: 0,
+    graph,
+    readBy: 0,
+    observersHead: undefined,
+    observersTail: undefined,
+    observers: 0,
+    staleStamp: 0,
   }) as Node;
 
 /** A derived value, a watch, a reaction, or a reaction's pending node. */
@@ -550,12 +574,12 @@ const makeObserver = (
     observersHead: undefined,
     observersTail: undefined,
     observers: 0,
-    staleEdge: undefined,
     staleStamp: 0,
     hooks: undefined,
     checkedAt: -1,
-    walkedClock: -1,
     markedAt: -1,
+    live: false,
+    walkedClock: -1,
     dependenciesHead: undefined,
     cursor: undefined,
     compute,
@@ -658,6 +682,64 @@ const becomeObserved = (graph: Graph, atom: Node): void => {
   }
 };
 
+/**
+ * Only a link into an already observed source can close a ring. A first
+ * observer links the source's inputs afterwards. Check all such joins in
+ * one subscription together, once the reader lists are complete.
+ *
+ * Follow readers only. Every new ring contains a join's reader. Find the
+ * strongly connected components with two stacks (Gabow), iteratively so
+ * a deep chain cannot exhaust the call stack. The weak set is a hint:
+ * a later removal still has to prove that no owner remains.
+ */
+const ringCandidates = new WeakSet<Node>();
+
+const checkJoins = (joins: Node[]): void => {
+  const positions = new Map<Node, number>();
+  const pending: Node[] = [];
+  const roots: number[] = [];
+  type Frame = { node: Node; next: Edge | undefined };
+  const walk: Frame[] = [];
+  const enter = (node: Node) => {
+    positions.set(node, pending.length);
+    roots.push(pending.length);
+    pending.push(node);
+    walk.push({ node, next: node.observersHead });
+  };
+  for (const start of joins) {
+    if (positions.has(start)) continue;
+    enter(start);
+    while (walk.length > 0) {
+      const frame = walk[walk.length - 1] as Frame;
+      const edge = frame.next;
+      if (edge !== undefined) {
+        frame.next = edge.nextObserver;
+        const reader = edge.observer;
+        if (reader.kind !== DERIVED) continue;
+        const position = positions.get(reader);
+        if (position === undefined) {
+          enter(reader);
+        } else if (position >= 0) {
+          // A path back to a pending node joins the intervening components.
+          while ((roots[roots.length - 1] as number) > position) roots.pop();
+          if (reader === frame.node) ringCandidates.add(reader);
+        }
+        continue;
+      }
+      walk.pop();
+      const root = roots[roots.length - 1] as number;
+      if (pending[root] !== frame.node) continue;
+      roots.pop();
+      const ring = pending.length > root + 1;
+      while (pending.length > root) {
+        const member = pending.pop() as Node;
+        if (ring) ringCandidates.add(member);
+        positions.set(member, -1);
+      }
+    }
+  }
+};
+
 /** Links `edge`, and, when its source gains its first observer, the source's own edges, transitively. No user code runs. */
 const subscribe = (graph: Graph, edge: Edge): void => {
   // A new observer was not marked by the writes before it: no mark is
@@ -679,6 +761,9 @@ const subscribe = (graph: Graph, edge: Edge): void => {
   source.observersTail = edge;
   // endregion append
   if (source.observers++ !== 0) {
+    if (graph.cycleRun !== 0 && source.kind === DERIVED && edge.observer.kind === DERIVED) {
+      checkJoins([edge.observer]);
+    }
     return;
   }
   if (source.kind !== DERIVED) {
@@ -694,6 +779,7 @@ const subscribe = (graph: Graph, edge: Edge): void => {
   const order = graph.linkOrder;
   const base = stack.length;
   const orderBase = order.length;
+  let joins: Node[] | undefined;
   // The source is handled first without the stack: most links reach no deeper.
   for (
     let node: Node | undefined = source;
@@ -717,13 +803,48 @@ const subscribe = (graph: Graph, edge: Edge): void => {
       append(dependency);
       const below = dependency.source;
       if (below.observers++ === 0) {
-        stack.push(below);
+        // A cell without hooks has no further work on either transition.
+        if (below.kind !== CELL || below.hooks !== undefined) stack.push(below);
+      } else if (graph.cycleRun !== 0 && below.kind === DERIVED) {
+        joins ??= [];
+        joins.push(node);
       }
     }
   }
+  if (joins !== undefined) checkJoins(joins);
   if (order.length !== orderBase) {
     queueHooksFromSources(graph, orderBase);
   }
+};
+
+/**
+ * A last external reader can leave a ring of derived readers behind.
+ * Walk toward readers, not inputs. Any attached watch or reaction owns
+ * the whole path. A zero count belongs to an unlink already in progress:
+ * its last departing edge will decide this question again.
+ *
+ * Otherwise the entire set is unowned. Detach its internal subscriptions
+ * before following any inputs, so every member enters the normal zero-count
+ * walk exactly once. Keep the read lists intact for later reads and links.
+ */
+const detachUnowned = (root: Node, stack: Node[]): boolean => {
+  if (!ringCandidates.has(root)) return false;
+  const readers = new Set<Node>([root]);
+  for (const node of readers) {
+    for (let edge = node.observersHead; edge !== undefined; edge = edge.nextObserver) {
+      const reader = edge.observer;
+      if (reader.kind !== DERIVED || reader.observers === 0) return false;
+      readers.add(reader);
+    }
+  }
+  for (const node of readers) {
+    while (node.observersHead !== undefined) {
+      detach(node.observersHead);
+      node.observers--;
+    }
+    if (node !== root) stack.push(node);
+  }
+  return true;
 };
 
 /** Unlinks `edge`, and, when its source loses its last observer, the source's own edges, transitively. */
@@ -747,7 +868,7 @@ const unsubscribe = (graph: Graph, edge: Edge): void => {
   edge.previousObserver = undefined;
   edge.nextObserver = undefined;
   // endregion detach
-  if (--source.observers !== 0) {
+  if (--source.observers !== 0 && (graph.cycleRun === 0 || source.kind !== DERIVED)) {
     return;
   }
   if (source.kind !== DERIVED) {
@@ -761,6 +882,7 @@ const unsubscribe = (graph: Graph, edge: Edge): void => {
   const order = graph.linkOrder;
   const base = stack.length;
   const orderBase = order.length;
+  if (source.observers !== 0 && !detachUnowned(source, stack)) return;
   for (
     let node: Node | undefined = source;
     node !== undefined;
@@ -773,9 +895,12 @@ const unsubscribe = (graph: Graph, edge: Edge): void => {
       becomeUnobserved(graph, node);
       continue;
     }
+    if (graph.cycleRun !== 0) ringCandidates.delete(node);
     // Not dirty (`linked` on a derived value): a value nothing observes
     // hears no mark, so a restore's mark could not clear it.
     node.linked = false;
+    // Without links only the current clock is guaranteed.
+    node.live = false;
     for (
       let dependency = node.dependenciesHead;
       dependency !== undefined;
@@ -788,7 +913,10 @@ const unsubscribe = (graph: Graph, edge: Edge): void => {
       }
       detach(dependency);
       const below = dependency.source;
-      if (--below.observers === 0) {
+      if (
+        (--below.observers === 0 && (below.kind !== CELL || below.hooks !== undefined)) ||
+        (graph.cycleRun !== 0 && below.kind === DERIVED && detachUnowned(below, stack))
+      ) {
         stack.push(below);
       }
     }
@@ -914,62 +1042,89 @@ const readBeforeIndexed = (observer: Node, source: Node, cursor: Edge | undefine
   return index.sources.has(source);
 };
 
-/** Whether the run in progress has an edge to `source` up to `cursor`, its last read. */
-const readBefore = (observer: Node, source: Node, cursor: Edge | undefined): boolean => {
-  if (cursor === undefined) {
-    return false;
-  }
-  for (let edge = observer.dependenciesHead; edge !== undefined; edge = edge.nextDependency) {
-    if (edge.source === source) {
-      return true;
-    }
-    if (edge === cursor) {
-      return false;
-    }
-  }
-  return false;
-};
+/** Only a walk that meets a cycle needs these records. A forwarded error
+ * has no durable result. A fallback is a result even when it is undefined.
+ * The same walk may retry a closing read after its origin caught the cycle. */
+interface CycleRead {
+  readonly clock: number;
+  forwarded: CycleError | undefined;
+}
 
-/** Removes `node`'s edges to `source`, unlinking a linked one. */
-const dropSource = (graph: Graph, node: Node, source: Node): void => {
+/** Identify closing edges while the run and its ancestors are still active.
+ * Keep forward edges outside the loop, including the path to a stored error.
+ * Only a source that is active now closes a cycle: one that was active in an
+ * earlier run of this walk has finished, and its edge is the way back to the
+ * inputs once the cycle is gone. */
+const finishCycle = (
+  graph: Graph,
+  node: Node,
+  clock: number,
+  forwarded: CycleError | undefined,
+): boolean => {
+  graph.cycleReads ??= new Map();
+  const reads = graph.cycleReads;
+  let entry = reads.get(node);
+  if (entry === undefined || entry.clock !== clock) {
+    entry = { clock, forwarded };
+    reads.set(node, entry);
+  } else {
+    entry.forwarded = forwarded;
+  }
+  let closed = false;
   let previous: Edge | undefined;
   for (let edge = node.dependenciesHead; edge !== undefined; edge = edge.nextDependency) {
-    if (edge.source !== source) {
-      previous = edge;
-      continue;
-    }
-    if (previous === undefined) {
-      node.dependenciesHead = edge.nextDependency;
-    } else {
-      previous.nextDependency = edge.nextDependency;
-    }
-    if (edge.linked) {
-      unsubscribe(graph, edge);
-    }
-  }
-};
-
-/** Drops each edge of `node` to a value still mid-run. Returns whether it dropped one. */
-const dropLinksBack = (graph: Graph, node: Node): boolean => {
-  let dropped = false;
-  let edge = node.dependenciesHead;
-  while (edge !== undefined) {
-    const next = edge.nextDependency;
     const source = edge.source;
     if (source.computing || source.cursor !== undefined) {
-      dropSource(graph, node, source);
-      dropped = true;
+      // A second traversal can close the cycle in the opposite direction.
+      // Keep a live path to the other member's inputs. A self-read or a
+      // source that only reads us contributes no other input. The last
+      // owner releases any surviving ring through detachUnowned.
+      const first = source.dependenciesHead;
+      const returnsOnlyHere = first?.source === node && first.nextDependency === undefined;
+      if (edge.linked && source !== node && !returnsOnlyHere) {
+        previous = edge;
+        closed = true;
+        continue;
+      }
+      if (node.cursor === edge) node.cursor = previous;
+      if (previous === undefined) node.dependenciesHead = edge.nextDependency;
+      else previous.nextDependency = edge.nextDependency;
+      if (edge.linked) unsubscribe(graph, edge);
+      closed = true;
+    } else {
+      previous = edge;
     }
-    edge = next;
   }
-  return dropped;
+  return closed;
 };
 
-/** Whether the run numbered `run`, now ended at `last`, read `source`. */
-const readInRun = (node: Node, source: Node, run: number, last: Edge | undefined): boolean => {
-  const readBy = source.readBy;
-  return readBy === run || (readBy > run && readBefore(node, source, last));
+/** A forwarder cannot return its empty slot. Until the origin catches the
+ * error, a second read in the walk sees the same throw. Once it has caught
+ * it, retry against its fallback, keeping the original closing edge cut. */
+const retryForwarded = (graph: Graph, node: Node): boolean => {
+  const error = graph.cycleReads?.get(node)?.forwarded;
+  if (error === undefined) return false;
+  const origin = error.origin;
+  if (
+    origin.computing ||
+    origin.cursor !== undefined ||
+    (origin.status === ERROR && origin.value === error)
+  ) {
+    if (graph.active !== undefined) record(graph, node);
+    throw error;
+  }
+  node.walkedAt = 0;
+  return true;
 };
+
+// A branch switch needs its old links until the run finishes. Reuse
+// one discarded edge on the next insertion before an existing edge.
+// No lookup on an append or first run. No live endpoints in the spare.
+const spareEdges = new WeakMap<Graph, { edge: Edge | undefined }>();
+// Keep ordinary scratch reusable. Drop the backing storage after an
+// exceptional walk (about 64 KiB of slots at eight bytes per entry).
+const maximumRetainedEdges = 8192;
+const detachedEndpoint = {} as Node;
 
 const recordMiss = (
   observer: Node,
@@ -977,15 +1132,26 @@ const recordMiss = (
   cursor: Edge | undefined,
   next: Edge | undefined,
 ): void => {
-  const edge: Edge = {
-    source,
-    observer,
-    version: source.version,
-    nextDependency: next,
-    previousObserver: undefined,
-    nextObserver: undefined,
-    linked: false,
-  };
+  let edge: Edge;
+  const spare = next !== undefined ? spareEdges.get(observer.graph) : undefined;
+  if (spare?.edge !== undefined) {
+    edge = spare.edge;
+    spare.edge = undefined;
+    edge.observer = observer;
+    edge.source = source;
+    edge.version = source.version;
+    edge.nextDependency = next;
+  } else {
+    edge = {
+      source,
+      observer,
+      version: source.version,
+      nextDependency: next,
+      previousObserver: undefined,
+      nextObserver: undefined,
+      linked: false,
+    };
+  }
   if (cursor === undefined) {
     observer.dependenciesHead = edge;
   } else {
@@ -1031,7 +1197,25 @@ const finishRun = (graph: Graph, node: Node): void => {
 const finishFailedRun = (graph: Graph, node: Node, failedRun: number): void => {
   const last = node.cursor;
   const stale = last === undefined ? node.dependenciesHead : last.nextDependency;
+  // Without an insertion the old tail cannot duplicate a read. Keep it unchanged.
+  if (!node.added) {
+    node.cursor = undefined;
+    node.readIndex = undefined;
+    return;
+  }
   if (stale !== undefined) {
+    // Nested reads may have replaced any readBy in the prefix. All nested
+    // runs have ended. Restore this run's mark in one pass before splitting
+    // the old tail. Enclosing runs still see a later run number.
+    if (last !== undefined && graph.runs !== failedRun) {
+      for (
+        let edge = node.dependenciesHead;
+        edge !== undefined && edge !== stale;
+        edge = edge.nextDependency
+      ) {
+        edge.source.readBy = failedRun;
+      }
+    }
     let kept: Edge | undefined;
     let keptEnd: Edge | undefined;
     let dropped: Edge | undefined;
@@ -1039,7 +1223,7 @@ const finishFailedRun = (graph: Graph, node: Node, failedRun: number): void => {
     for (let edge: Edge | undefined = stale; edge !== undefined; ) {
       const following: Edge | undefined = edge.nextDependency;
       edge.nextDependency = undefined;
-      if (readInRun(node, edge.source, failedRun, last)) {
+      if (edge.source.readBy === failedRun) {
         if (droppedEnd === undefined) {
           dropped = edge;
         } else {
@@ -1078,12 +1262,15 @@ const finishFailedRun = (graph: Graph, node: Node, failedRun: number): void => {
  * is unlinked. The caller passes `observing`, since it often knows it already.
  */
 const reconcile = (graph: Graph, node: Node, stale: Edge | undefined, observing: boolean): void => {
-  const linked = stale?.linked === true;
-  const stamp = linked ? ++graph.stamps : 0;
-  if (linked) {
+  // A run reads each source once. Index the old suffix by putting a
+  // one-based position on each source. No mark or user callback runs
+  // during reconciliation, so the mark stack is free until we return.
+  const oldEdges = graph.markStack;
+  let count = 0;
+  if (stale?.linked) {
     for (let edge: Edge | undefined = stale; edge !== undefined; edge = edge.nextDependency) {
-      edge.source.staleEdge = edge;
-      edge.source.staleStamp = stamp;
+      oldEdges[count] = edge;
+      edge.source.staleStamp = ++count;
     }
   }
   if (observing) {
@@ -1093,17 +1280,15 @@ const reconcile = (graph: Graph, node: Node, stale: Edge | undefined, observing:
       edge !== undefined;
       previous = edge, edge = edge.nextDependency
     ) {
-      if (edge.linked) {
-        continue;
-      }
+      if (edge.linked) continue;
       const source = edge.source;
-      if (linked && source.staleStamp === stamp) {
-        // The old edge moves into the list, and so out of the stale one the
-        // walk below follows: its successor there waits in `staleEdge`, and
-        // the negated stamp says so.
-        const old = source.staleEdge as Edge;
-        source.staleStamp = -stamp;
-        source.staleEdge = old.nextDependency;
+      if (source.staleStamp === 0) {
+        subscribe(graph, edge);
+      } else {
+        // Restore the old subscription in the new read order. A zero
+        // position tells the final pass that this edge stayed live.
+        const old = oldEdges[source.staleStamp - 1] as Edge;
+        source.staleStamp = 0;
         old.version = edge.version;
         old.nextDependency = edge.nextDependency;
         if (previous === undefined) {
@@ -1112,27 +1297,26 @@ const reconcile = (graph: Graph, node: Node, stale: Edge | undefined, observing:
           previous.nextDependency = old;
         }
         edge = old;
-      } else {
-        subscribe(graph, edge);
       }
     }
   }
-  if (linked) {
-    for (let edge: Edge | undefined = stale; edge !== undefined; ) {
-      const source: Node = edge.source;
-      let following: Edge | undefined;
-      if (source.staleStamp === stamp) {
-        following = edge.nextDependency;
-        unsubscribe(graph, edge);
-      } else {
-        // Moved into the list above.
-        following = source.staleEdge;
-      }
-      source.staleStamp = 0;
-      source.staleEdge = undefined;
-      edge = following;
+  for (let index = 0; index < count; index++) {
+    const edge = oldEdges[index] as Edge;
+    oldEdges[index] = undefined;
+    if (edge.source.staleStamp === 0) continue;
+    edge.source.staleStamp = 0;
+    // An earlier unlink can detach an entire unowned ring.
+    if (edge.linked) unsubscribe(graph, edge);
+    if (index + 1 === count) {
+      // Only a discarded tail has no successor. Clear both endpoints.
+      edge.source = detachedEndpoint;
+      edge.observer = detachedEndpoint;
+      const spare = spareEdges.get(graph);
+      if (spare === undefined) spareEdges.set(graph, { edge });
+      else spare.edge = edge;
     }
   }
+  if (count > maximumRetainedEdges) oldEdges.length = 0;
 };
 
 /* ------------------------------------------------------------ computing */
@@ -1185,7 +1369,7 @@ const keep = (
 /**
  * Runs a derived value's compute and keeps the result: a value, or an error
  * kept until a source changes. A cycle error from another origin is handed
- * on: the node keeps no value and no link to the origin, and throws.
+ * on: the node keeps no value, but a forward edge survives for recovery.
  */
 const recompute = (graph: Graph, node: Node, cause: Node | undefined): void => {
   // Current as of the clock the run began at: a write a hook makes while it
@@ -1199,12 +1383,12 @@ const recompute = (graph: Graph, node: Node, cause: Node | undefined): void => {
   graph.place = (outerPlace & 1987) | 12340;
   const run = ++graph.runs;
   graph.run = run;
-  node.cursor = undefined;
-  node.added = false;
+  // Both successful and failed runs leave the cursor clear and added false.
   node.computing = true;
   let value: unknown;
   let thrown = false;
   let passedOn = false;
+  let linkedBack = false;
   let same = false;
   try {
     value = (node.compute as (argument: unknown) => unknown)(graph.argument);
@@ -1227,6 +1411,16 @@ const recompute = (graph: Graph, node: Node, cause: Node | undefined): void => {
     if (graph.suspended !== undefined) {
       passedOn = true;
       value = suspension;
+    }
+    // Decide which edges can be linked before clearing computing. A retry
+    // that used a volatile fallback still owns its earlier closing reads.
+    node.volatile = graph.cycleRun >= run || graph.volatileRun === run;
+    if (node.volatile || passedOn) {
+      const forwarded = passedOn && value !== suspension ? (value as CycleError) : undefined;
+      if (graph.cycleRun >= run || forwarded !== undefined || graph.cycleReads?.has(node)) {
+        linkedBack = finishCycle(graph, node, clock, forwarded);
+        node.volatile = true;
+      }
     }
     node.computing = false;
     // Not dirty (`linked` on a derived value): a mark during the run leaves
@@ -1267,17 +1461,6 @@ const recompute = (graph: Graph, node: Node, cause: Node | undefined): void => {
       // endregion finish-run-clean
     }
   }
-  if (passedOn && value !== suspension) {
-    // The origin reads this value, so a link back to it would be a cycle of
-    // links that keeps both observed. The origin follows this value instead.
-    dropSource(graph, node, (value as CycleError).origin);
-  }
-  // A run that met a cycle, or ran one that did, and caught the error: a link
-  // to a value still mid-run would close a cycle of links that keeps both
-  // observed, so it goes, and the value computes again at its next read, as
-  // one the error passed.
-  const linkedBack = graph.cycleRun >= run && !passedOn && dropLinksBack(graph, node);
-  node.volatile = graph.volatileRun === run || graph.cycleRun >= run;
   if (node.volatile) {
     node.walkedAt = graph.walk;
     node.walkedClock = clock;
@@ -1306,46 +1489,60 @@ const recompute = (graph: Graph, node: Node, cause: Node | undefined): void => {
 };
 
 /**
- * Brings `root` current, iteratively: walks down to the first changed
- * source, recomputes on the way back up. Returns the source whose change
- * made `root` stale, or `undefined`. Depth costs no call stack; only a
- * compute that runs user code recurses, through that code.
+ * A full walk that found no change can stop checking this result on
+ * unrelated writes. Every derived input must already have the same
+ * guarantee. In particular a cycle can cut a link needed for retry, and
+ * an error can outlive the walk that caught it. Neither proves freshness.
+ *
+ * Promote only after a successful check, never on recomputation or link.
+ * A changing value pays nothing for the proof. Do not carry the proof
+ * across a write during the walk, or beyond the last observer.
  */
-const refresh = (graph: Graph, root: Node): Node | undefined => {
+const canStayLive = (graph: Graph, node: Node, clock: number): boolean => {
+  if (node.observers === 0 || clock !== graph.clock) return false;
+  for (let edge = node.dependenciesHead; edge !== undefined; edge = edge.nextDependency) {
+    if (edge.source.kind === DERIVED && !edge.source.live) return false;
+  }
+  // A second write in this batch must reach the newly current result,
+  // even if it writes the very same source again.
+  if (graph.lastMarked !== undefined) {
+    graph.markFloor = clock;
+    graph.lastMarked = undefined;
+  }
+  return true;
+};
+
+/** Refreshes a derived value inside the caller's walk. Observers only
+ * compare their sources. Only derived values enter the walk, so each can
+ * borrow its round link for the return path. The root has no parent. Clear
+ * both fields before calling user code and unwind only this walk on error. */
+const refresh = (graph: Graph, root: Node): void => {
   if (root.computing || root.cursor !== undefined) {
     throw meetCycle(graph, root);
   }
-  if (graph.walkDepth++ === 0) {
-    graph.walk++;
-  }
   if (root.status === EMPTY) {
-    try {
-      // Only a derived value computes here: a watch whose first run threw
-      // was unlinked before the settle.
-      if (root.kind === DERIVED) {
-        recompute(graph, root, undefined);
-      }
-    } finally {
-      graph.walkDepth--;
-    }
-    return undefined;
+    recompute(graph, root, undefined);
+    return;
   }
-  const first = root.dependenciesHead;
-  // `linked` on a derived value is its dirty mark.
-  if (root.kind === DERIVED && root.linked && first !== undefined) {
-    const only = first.source;
+  let first = root.dependenciesHead;
+  if (root.linked && first !== undefined) {
     if (first.nextDependency === undefined) {
-      // Dirty with one source: that source changed, and no walk is needed.
-      try {
-        recompute(graph, root, only);
-      } finally {
-        graph.walkDepth--;
+      recompute(graph, root, first.source);
+      return;
+    }
+    // Cell versions decide a leading branch without opening the walk.
+    // Stop at the first other kind: it might change the result or throw.
+    // Leave at least one edge for the ordinary unchanged-run checks.
+    while (first.source.kind === CELL) {
+      if (first.source.version !== first.version) {
+        recompute(graph, root, first.source);
+        return;
       }
-      return only;
+      if (first.nextDependency === undefined) break;
+      first = first.nextDependency;
     }
   }
-  const stack = graph.checkStack;
-  const base = stack.length;
+  let current: Node | undefined = root;
   const clock = graph.clock;
   const walk = graph.walk;
   if (first === undefined) {
@@ -1355,17 +1552,15 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
     } else {
       root.checkedAt = clock;
     }
-    graph.walkDepth--;
-    return undefined;
+    return;
   }
-  stack.push(root);
   root.cursor = first;
   let cause: Node | undefined;
   // The node the walk last finished: its parent resumes at the edge to it.
   let finished: Node | undefined;
   try {
-    while (stack.length > base) {
-      const node = stack[stack.length - 1] as Node;
+    while (current !== undefined) {
+      const node: Node = current;
       let edge = node.cursor;
       let descended = false;
       // A node that resumes takes back what its edges before the walk below showed.
@@ -1374,19 +1569,26 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
       if (finished !== undefined) {
         // The edge to the source just finished: one current or checked this
         // walk tells by its version alone, with no second visit.
+        // A recompute below can move the clock (an atom lost its last
+        // observer): a stamp from the later clock is at least as recent, and
+        // one that failed this test would be walked again without end.
         if (
-          finished.checkedAt === clock ||
-          (finished.walkedAt === walk && finished.walkedClock === clock)
+          finished.checkedAt >= clock ||
+          (finished.walkedAt === walk && finished.walkedClock >= clock)
         ) {
+          if (finished.version !== (edge as Edge).version) {
+            // A changed child decides the parent with no look at the rest.
+            current = node.nextInRound;
+            node.nextInRound = undefined;
+            node.cursor = undefined;
+            recompute(graph, node, finished);
+            finished = node;
+            continue;
+          }
           if (finished.volatile) {
             volatile = true;
           }
-          if (finished.version !== (edge as Edge).version) {
-            cause = finished;
-            edge = undefined;
-          } else {
-            edge = (edge as Edge).nextDependency;
-          }
+          edge = (edge as Edge).nextDependency;
         }
         finished = undefined;
       }
@@ -1394,8 +1596,9 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
         const source = edge.source;
         if (source.kind === DERIVED) {
           if (
-            source.checkedAt !== clock &&
-            (source.walkedAt !== walk || source.walkedClock !== clock)
+            source.checkedAt < clock &&
+            !source.live &&
+            (source.walkedAt !== walk || source.walkedClock < clock)
           ) {
             if (source.computing || source.cursor !== undefined) {
               // An edge loops back to a value that computes or that this walk
@@ -1417,12 +1620,12 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
               // recomputes with no walk below.
               recompute(graph, source, sourceFirst.source);
             } else if (sourceFirst !== undefined) {
-              node.cursor = edge;
-              // Kept across the walk below: a volatile source among the edges
-              // before this one keeps the node never current.
+              if (node.cursor !== edge) node.cursor = edge;
+              // Preserve volatility from earlier sources across the descent.
               node.volatile = volatile;
               source.cursor = sourceFirst;
-              stack.push(source);
+              source.nextInRound = node;
+              current = source;
               descended = true;
               break;
             } else if (source.status === ERROR || source.volatile) {
@@ -1434,6 +1637,13 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
           }
           if (source.volatile) {
             volatile = true;
+            if (source.status === EMPTY) {
+              // Checked this walk, and it passed a cycle's error on: its
+              // version still describes the value it lost. The reader runs
+              // again and meets the error in its read.
+              cause = source;
+              break;
+            }
           }
         } else if (source.kind === ATOM && source.volatile) {
           if (source.walkedAt !== walk) {
@@ -1451,13 +1661,12 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
       if (descended) {
         continue;
       }
-      stack.pop();
+      current = node.nextInRound;
+      node.nextInRound = undefined;
       node.cursor = undefined;
       finished = node;
       if (cause !== undefined) {
-        if (node.kind === DERIVED) {
-          recompute(graph, node, cause);
-        }
+        recompute(graph, node, cause);
       } else {
         node.volatile = volatile;
         if (volatile || node.status === ERROR) {
@@ -1465,34 +1674,34 @@ const refresh = (graph: Graph, root: Node): Node | undefined => {
           node.walkedClock = clock;
         } else {
           node.checkedAt = clock;
+          if (node.observers !== 0) node.live = canStayLive(graph, node, clock);
         }
       }
     }
   } catch (error) {
-    for (let index = stack.length - 1; index >= base; index--) {
-      const node = stack[index] as Node;
-      node.cursor = undefined;
+    while (current !== undefined) {
+      const node: Node = current;
+      current = node.nextInRound;
+      node.nextInRound = undefined;
       if (error instanceof CycleError && error.origin === node) {
+        // The waiting child's version still describes its old value.
+        // Recovery to an equal value must also displace this error.
+        const interrupted = node.cursor as Edge;
+        if (interrupted.source.status === VALUE) interrupted.version = -1;
         // The cycle closed on a value mid-walk: it keeps the error, like one
         // that closed mid-compute, as of the clock the walk began at, so a
         // write a hook made during the walk leaves it due for another check.
         keep(graph, node, error, undefined, clock);
       }
+      node.cursor = undefined;
     }
-    stack.length = base;
     throw error;
-  } finally {
-    graph.walkDepth--;
   }
-  return cause;
 };
 
-/**
- * `refresh` for every edge of `node`, with no stop at the first change.
- * Returns whether any source changed since the edge was recorded. A cycle
- * still open is thrown to the caller; one a value keeps is a change.
- */
-const refreshAll = (graph: Graph, node: Node): boolean => {
+/** Stop at the first changed version. A plain watch reports a cycle
+ * during settle. A deferred reaction meets a stored cycle in its read. */
+const sourcesChanged = (graph: Graph, node: Node, settling = false): boolean => {
   if (graph.walkDepth++ === 0) {
     graph.walk++;
   }
@@ -1502,7 +1711,8 @@ const refreshAll = (graph: Graph, node: Node): boolean => {
       const source = edge.source;
       if (source.kind === DERIVED) {
         if (
-          source.checkedAt !== graph.clock &&
+          source.checkedAt < graph.clock &&
+          !source.live &&
           (source.walkedAt !== walk || source.walkedClock !== graph.clock)
         ) {
           refresh(graph, source);
@@ -1517,6 +1727,7 @@ const refreshAll = (graph: Graph, node: Node): boolean => {
     }
   } catch (error) {
     if (
+      !settling &&
       error instanceof CycleError &&
       error.origin.status === ERROR &&
       error.origin.value === error
@@ -1525,35 +1736,27 @@ const refreshAll = (graph: Graph, node: Node): boolean => {
       // change like any other, and the observer hears when it resolves.
       return true;
     }
-    // A cycle still open, with its origin computing: the caller is inside it.
+    // Report a plain watch's error here. An open cycle also propagates to its caller.
     throw error;
   } finally {
-    graph.walkDepth--;
+    if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
   }
   return false;
 };
 
 /**
- * The outermost stale read: refreshes `node`, and each value a compute
- * inside it stopped at past `maximumComputeDepth`, deepest first, each from
- * this stack. A value that waits counts as computing, so a cycle longer than
- * the limit still meets itself: the value it closes on keeps the error.
+ * Resume the first suspended read, deepest value first. The caller keeps
+ * one walk and one compute level open for all retries. Waiting values count
+ * as computing so a cycle longer than the depth limit still meets itself.
  */
-const computeBounded = (graph: Graph, node: Node): void => {
-  let target = node;
-  let waiting: Array<Node> | undefined;
-  // The map of restarts is made at the first restart, never here: a stale
-  // read inside a compute run by the iterative walk comes through this
-  // driver once per read, and nearly none of them restarts.
+const resumeBounded = (graph: Graph, node: Node, stoppedAt: Node): void => {
+  let target = stoppedAt;
+  graph.suspended = undefined;
+  node.computing = true;
+  const waiting = [node];
   const outermost = graph.restarts === undefined;
-  // One walk for every retry: what a retry finds stamped this walk, such as
-  // a value a cycle closed on, it does not walk again.
-  if (graph.walkDepth++ === 0) {
-    graph.walk++;
-  }
   try {
     for (;;) {
-      graph.computeDepth = 1;
       try {
         if (target.status === EMPTY) {
           recompute(graph, target, undefined);
@@ -1561,11 +1764,7 @@ const computeBounded = (graph: Graph, node: Node): void => {
           refresh(graph, target);
         }
       } catch (error) {
-        if (
-          waiting !== undefined &&
-          error instanceof CycleError &&
-          waiting.includes(error.origin)
-        ) {
+        if (error instanceof CycleError && waiting.includes(error.origin)) {
           // The cycle closed on a value that waits: it keeps the error, as
           // one that closed mid-compute, and is settled, so it waits no more.
           error.origin.computing = false;
@@ -1574,21 +1773,16 @@ const computeBounded = (graph: Graph, node: Node): void => {
         } else if (error !== suspension) {
           throw error;
         }
-      } finally {
-        graph.computeDepth = 0;
       }
       const stopped = graph.suspended;
       graph.suspended = undefined;
       if (stopped !== undefined) {
         target.computing = true;
-        if (waiting === undefined) {
-          waiting = [];
-        }
         waiting.push(target);
         target = stopped;
         continue;
       }
-      const next = waiting?.pop();
+      const next = waiting.pop();
       if (next === undefined) {
         return;
       }
@@ -1597,26 +1791,16 @@ const computeBounded = (graph: Graph, node: Node): void => {
       target = next;
     }
   } finally {
-    graph.walkDepth--;
     graph.suspended = undefined;
-    // A restart pops a value that waited, so only a driver that made
-    // `waiting` can hold a map of restarts to drop.
-    if (waiting !== undefined) {
-      if (outermost) {
-        graph.restarts = undefined;
-      }
-      for (const waited of waiting) {
-        waited.computing = false;
-      }
-    }
+    if (outermost) graph.restarts = undefined;
+    for (const waited of waiting) waited.computing = false;
   }
 };
 
 /**
  * Counts one more run of `target` within the outermost bounded driver's
  * read, making the map at the first restart, and throws
- * `sorus/depth-rebuilt` past `maximumRestarts`. Out of `computeBounded`, so
- * the driver's path that never restarts holds no map and no count.
+ * `sorus/depth-rebuilt` past `maximumRestarts`.
  */
 const countRestart = (graph: Graph, target: Node): void => {
   let restarts = graph.restarts;
@@ -1644,8 +1828,18 @@ const rebuiltError = (target: Node): Error =>
 
 /** The slow branch of a derived read: not current. Records the read on the paths that throw, so the reader follows a value that throws. */
 const refreshForRead = (graph: Graph, node: Node): void => {
-  // Unless the walk this read is inside of checked it already.
-  if (node.walkedAt !== graph.walk || node.walkedClock !== graph.clock || graph.walkDepth === 0) {
+  if (node.live) {
+    node.checkedAt = graph.clock;
+    return;
+  }
+  // A stamp on an empty node can represent a fallback or a forwarded
+  // error. Only the former can supply a value to another read in this walk.
+  if (
+    node.walkedAt !== graph.walk ||
+    node.walkedClock !== graph.clock ||
+    graph.walkDepth === 0 ||
+    (node.status === EMPTY && retryForwarded(graph, node))
+  ) {
     // The outermost read is a scope: what its computes make due, write, or
     // release settles once the read is over, never in the middle of it.
     const opened = graph.depth === 0;
@@ -1664,9 +1858,34 @@ const refreshForRead = (graph: Graph, node: Node): void => {
       ) {
         // A cached outer read keeps the iterative path. Only a stale read
         // reached through a compute needs the bounded retry driver.
-        refresh(graph, node);
+        if (graph.walkDepth++ === 0) graph.walk++;
+        try {
+          refresh(graph, node);
+        } finally {
+          if (--graph.walkDepth === 0 && graph.cycleReads !== undefined)
+            graph.cycleReads = undefined;
+        }
       } else if (graph.computeDepth === 0) {
-        computeBounded(graph, node);
+        // Try once in this frame. Only a suspended read needs the loop and
+        // waiting list. Keep the same walk open across every retry.
+        if (graph.walkDepth++ === 0) graph.walk++;
+        graph.computeDepth = 1;
+        try {
+          if (node.status === EMPTY) recompute(graph, node, undefined);
+          else {
+            const first = node.dependenciesHead;
+            if (node.linked && first !== undefined && first.nextDependency === undefined)
+              recompute(graph, node, first.source);
+            else refresh(graph, node);
+          }
+        } catch (error) {
+          if (error !== suspension || graph.suspended === undefined) throw error;
+          resumeBounded(graph, node, graph.suspended);
+        } finally {
+          graph.computeDepth = 0;
+          if (--graph.walkDepth === 0 && graph.cycleReads !== undefined)
+            graph.cycleReads = undefined;
+        }
       } else {
         // Only reads reached through user code nest. The iterative freshness
         // walk stays lazy: a changed earlier source may drop a later branch.
@@ -1691,7 +1910,8 @@ const refreshForRead = (graph: Graph, node: Node): void => {
             refresh(graph, node);
           }
         } finally {
-          graph.walkDepth--;
+          if (--graph.walkDepth === 0 && graph.cycleReads !== undefined)
+            graph.cycleReads = undefined;
           graph.computeDepth--;
         }
       }
@@ -1699,6 +1919,12 @@ const refreshForRead = (graph: Graph, node: Node): void => {
     } catch (error) {
       if (graph.active !== undefined) {
         record(graph, node);
+        // A selector can catch a failed refresh above the cycle. It
+        // observed the throw, not the interrupted node's cached value.
+        if (error instanceof CycleError && node.status === VALUE) {
+          const edge = graph.active.cursor;
+          if (edge?.source === node) edge.version = -1;
+        }
       }
       throw error;
     } finally {
@@ -1725,9 +1951,9 @@ const refreshForRead = (graph: Graph, node: Node): void => {
  * schedules watches and active reactions. Calls nothing. A source marked
  * again with no link or settle step since its last mark is skipped: every
  * watch and reaction that mark reached is still scheduled, since only a settle
- * step clears a schedule and only a link adds a path. A computed value's mark
- * only prunes later marks, so one left older costs a later mark a longer walk,
- * never a missed observer.
+ * step clears a schedule and only a link adds a path. A mark also ends an
+ * observed value's validity across clocks. Extending that validity opens
+ * the path again.
  *
  * Each derived value that reads `from` directly takes `dirty` as its dirty
  * mark: a write passes `true`, a restore `false`, since the version put back
@@ -1744,12 +1970,13 @@ const mark = (graph: Graph, from: Node, dirty: boolean): void => {
     return;
   }
   const stack = graph.markStack;
-  const clock = graph.clock;
+  const stamp = graph.clock;
   const floor = graph.markFloor;
   let top = 0;
   for (;;) {
     if (edge === undefined) {
       if (top === 0) {
+        if (stack.length > maximumRetainedEdges) stack.length = 0;
         graph.lastMarked = from;
         return;
       }
@@ -1758,26 +1985,34 @@ const mark = (graph: Graph, from: Node, dirty: boolean): void => {
       stack[top] = undefined;
       continue;
     }
-    const observer = edge.observer;
+    let observer = edge.observer;
     const next = edge.nextObserver;
     if (observer.kind === DERIVED) {
       if (edge.source === from) {
         // `linked` on a derived value is its dirty mark.
         observer.linked = dirty;
       }
-      const markedAt = observer.markedAt;
-      if (markedAt <= observer.checkedAt || markedAt <= floor) {
-        observer.markedAt = clock;
-        const first = observer.observersHead;
-        if (first !== undefined) {
-          if (next !== undefined) {
-            stack[top++] = next;
-          }
-          edge = first;
-          continue;
-        }
+      if (observer.markedAt > floor && observer.markedAt > observer.checkedAt) {
+        edge = next;
+        continue;
       }
-    } else if (observer.nextDue === undefined) {
+      observer.markedAt = stamp;
+      observer.live = false;
+      const first = observer.observersHead;
+      if (first === undefined) {
+        edge = next;
+        continue;
+      }
+      if (first.nextObserver !== undefined || first.observer.kind === DERIVED) {
+        if (next !== undefined) stack[top++] = next;
+        edge = first;
+        continue;
+      }
+      // A sole terminal observer can join the queue here. Preserve the
+      // sibling in next instead of pushing it just to pop it again.
+      observer = first.observer;
+    }
+    if (observer.nextDue === undefined) {
       // Appended to the queue for the next round, written out as in `runWatch`.
       // region queue-due (observer=node)
       observer.nextDue = endOfDue;
@@ -1856,86 +2091,108 @@ const settleObserving = (graph: Graph, owner: Node | undefined, failed: boolean)
 /* ------------------------------------------------------------- watching */
 
 const runWatch = (graph: Graph, watch: Node): void => {
-  if (graph.walkDepth++ === 0) {
-    graph.walk++;
-  }
-  const outer = graph.active;
-  const outerPlace = graph.place;
-  const outerRun = graph.run;
-  const clock = graph.clock;
-  graph.active = watch;
-  // `nextPlace` for a select, inline: `(outer & placeConditions) | selectWord`.
-  graph.place = (outerPlace & 4095) | 16432;
-  const run = ++graph.runs;
-  graph.run = run;
-  watch.cursor = undefined;
-  watch.added = false;
+  const source = watch.cause;
+  const edge = watch.dependenciesHead;
   let value: unknown;
-  let failedRun = run;
-  try {
-    value = (watch.compute as (argument: unknown) => unknown)(graph.argument);
-    failedRun = 0;
-  } catch (error) {
-    if (error instanceof CycleError && error.origin !== watch) {
-      record(graph, error.origin);
+  // A successful freshness check already read a fixed watch's only input.
+  // A failed read may also have recorded a cycle origin. Run the full
+  // reconciliation until the single fixed edge is restored.
+  if (
+    source !== undefined &&
+    edge !== undefined &&
+    edge.source === source &&
+    edge.nextDependency === undefined &&
+    (source.kind === CELL || source.checkedAt >= graph.clock || source.live)
+  ) {
+    edge.version = source.version;
+    value = source.value;
+  } else {
+    if (graph.walkDepth++ === 0) {
+      graph.walk++;
     }
-    throw error;
-  } finally {
-    graph.active = outer;
-    graph.place = outerPlace;
-    graph.run = outerRun;
-    if (failedRun === 0) {
-      // `finishRun`'s case with nothing to drop, inline, as in `recompute`;
-      // change all three together.
-      // The run moved the cursor since it was cleared; TypeScript cannot see that.
-      // region finish-run-clean (watch=node)
-      const last = watch.cursor as Edge | undefined;
-      const stale = last === undefined ? watch.dependenciesHead : last.nextDependency;
-      if (stale === undefined) {
-        watch.cursor = undefined;
-        watch.readIndex = undefined;
-        if (watch.added) {
-          // `reconcile` with nothing stale: a first run links every edge here.
-          watch.added = false;
-          // region-differs: whether the node is observed, by kind
-          if (watch.linked) {
-            for (
-              let edge = watch.dependenciesHead;
-              edge !== undefined;
-              edge = edge.nextDependency
-            ) {
-              if (!edge.linked) {
-                subscribe(graph, edge);
+    const outer = graph.active;
+    const outerPlace = graph.place;
+    const outerRun = graph.run;
+    const clock = graph.clock;
+    graph.active = watch;
+    // `nextPlace` for a select, inline: `(outer & placeConditions) | selectWord`.
+    graph.place = (outerPlace & 4095) | 16432;
+    const run = ++graph.runs;
+    graph.run = run;
+    let failedRun = run;
+    try {
+      if (source === undefined) {
+        value = (watch.compute as (argument: unknown) => unknown)(graph.argument);
+      } else {
+        value =
+          source.kind === CELL
+            ? readCell(source as CellNode<unknown>)
+            : readDerived(source as DerivedNode<unknown>);
+      }
+      failedRun = 0;
+    } catch (error) {
+      if (error instanceof CycleError && error.origin !== watch) {
+        record(graph, error.origin);
+      }
+      throw error;
+    } finally {
+      graph.active = outer;
+      graph.place = outerPlace;
+      graph.run = outerRun;
+      if (failedRun === 0) {
+        // `finishRun`'s case with nothing to drop, inline, as in `recompute`;
+        // change all three together.
+        // The run moved the cursor since it was cleared; TypeScript cannot see that.
+        // region finish-run-clean (watch=node)
+        const last = watch.cursor as Edge | undefined;
+        const stale = last === undefined ? watch.dependenciesHead : last.nextDependency;
+        if (stale === undefined) {
+          watch.cursor = undefined;
+          watch.readIndex = undefined;
+          if (watch.added) {
+            // `reconcile` with nothing stale: a first run links every edge here.
+            watch.added = false;
+            // region-differs: whether the node is observed, by kind
+            if (watch.linked) {
+              for (
+                let edge = watch.dependenciesHead;
+                edge !== undefined;
+                edge = edge.nextDependency
+              ) {
+                if (!edge.linked) {
+                  subscribe(graph, edge);
+                }
               }
             }
           }
+        } else {
+          finishRun(graph, watch);
         }
+        // endregion finish-run-clean
       } else {
-        finishRun(graph, watch);
+        finishFailedRun(graph, watch, failedRun);
       }
-      // endregion finish-run-clean
-    } else {
-      finishFailedRun(graph, watch, failedRun);
-    }
-    // The run wrote, as an autorun's body may: a source it read before the
-    // write, through an edge linked only now, changed with no mark reaching
-    // it. It runs again next round if a source changed, and a run that keeps
-    // changing what it read meets the round limit.
-    if (graph.clock !== clock && watch.linked && watch.nextDue === undefined) {
-      // Appended to the queue for the next round, written out as in `mark`.
-      // region queue-due (watch=node)
-      watch.nextDue = endOfDue;
-      const tail = graph.dueTail;
-      if (tail === undefined) {
-        graph.dueHead = watch;
-      } else {
-        tail.nextDue = watch;
+      // The run wrote, as an autorun's body may: a source it read before the
+      // write, through an edge linked only now, changed with no mark reaching
+      // it. It runs again next round if a source changed, and a run that keeps
+      // changing what it read meets the round limit.
+      if (graph.clock !== clock && watch.linked && watch.nextDue === undefined) {
+        // Appended to the queue for the next round, written out as in `mark`.
+        // region queue-due (watch=node)
+        watch.nextDue = endOfDue;
+        const tail = graph.dueTail;
+        if (tail === undefined) {
+          graph.dueHead = watch;
+        } else {
+          tail.nextDue = watch;
+        }
+        graph.dueTail = watch;
+        // endregion queue-due
       }
-      graph.dueTail = watch;
-      // endregion queue-due
+      if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
     }
-    graph.walkDepth--;
   }
+  // Both paths deliver outside tracking, after the run has restored its caller.
   const previous = watch.value;
   watch.value = value;
   if (watch.status !== EMPTY) {
@@ -2151,6 +2408,7 @@ const addHook = (graph: Graph, node: Node, start: Start, now: boolean): (() => v
   if (node.hooks === undefined) {
     node.hooks = {
       starts: [],
+      removers: [],
       begun: [],
       cleanups: [],
       entries: [],
@@ -2160,8 +2418,12 @@ const addHook = (graph: Graph, node: Node, start: Start, now: boolean): (() => v
     };
   }
   const hooks = node.hooks;
-  if (hooks.starts.indexOf(start) === -1) {
+  const index = hooks.starts.indexOf(start);
+  // Publish the remover before beginHook can reenter and register again.
+  const remove = index === -1 ? hookRemover(node, start) : (hooks.removers[index] as () => void);
+  if (index === -1) {
     hooks.starts.push(start);
+    hooks.removers.push(remove);
   }
   let begin = now;
   if (!now && (hooks.started || node.observers > 0)) {
@@ -2178,28 +2440,41 @@ const addHook = (graph: Graph, node: Node, start: Start, now: boolean): (() => v
       graph.reportAside(error);
     }
   }
+  return remove;
+};
+
+const hookRemover = (node: Node, start: Start): (() => void) => {
   // A remover belongs to its own registration: once it has run, it does
   // nothing, so calling it again never ends a later registration of the
   // same start.
-  let removed = false;
+  // A retained remover must not keep the source or its callback alive.
+  // Take both before cleanup so a reentrant removal is already a no-op.
+  let source: Node | undefined = node;
+  let registered: Start | undefined = start;
   return () => {
-    if (removed) {
+    if (source === undefined || registered === undefined) {
       return;
     }
-    removed = true;
-    const index = hooks.starts.indexOf(start);
+    const target = source;
+    const callback = registered;
+    source = undefined;
+    registered = undefined;
+    const owner = target.graph;
+    const active = target.hooks as Hooks;
+    const index = active.starts.indexOf(callback);
     if (index !== -1) {
-      hooks.starts.splice(index, 1);
+      active.starts.splice(index, 1);
+      active.removers.splice(index, 1);
     }
-    if (isDeriving(graph) && hooks.begun.indexOf(start) !== -1) {
-      hooks.endsDue = true;
-      queueHooks(graph, node);
+    if (isDeriving(owner) && active.begun.indexOf(callback) !== -1) {
+      active.endsDue = true;
+      queueHooks(owner, target);
       return;
     }
     try {
-      endHook(graph, hooks, start);
+      endHook(owner, active, callback);
     } catch (error) {
-      graph.reportAside(error);
+      owner.reportAside(error);
     }
   };
 };
@@ -2361,13 +2636,20 @@ const settle = (graph: Graph, observing: boolean, owner: Node | undefined): void
           next = after === endOfDue ? undefined : after;
           node.nextInRound = undefined;
           try {
-            if (node.linked) {
-              if (node.kind === WATCH) {
-                if (refresh(graph, node) !== undefined) {
-                  runWatch(graph, node);
-                }
-              } else if (node.kind === NOTIFIED || refresh(graph, node) !== undefined) {
-                (node.effect as () => void)();
+            if (!node.linked) continue;
+            if (node.kind === NOTIFIED) {
+              (node.effect as () => void)();
+            } else {
+              // A single cell has no inputs to refresh. Compare versions
+              // even after a mark: a rollback may have restored the old one.
+              const edge = node.dependenciesHead;
+              const changed =
+                edge !== undefined && edge.source.kind === CELL && edge.nextDependency === undefined
+                  ? edge.version !== edge.source.version
+                  : sourcesChanged(graph, node, true);
+              if (changed) {
+                if (node.kind === WATCH) runWatch(graph, node);
+                else (node.effect as () => void)();
               }
             }
           } catch (error) {
@@ -2477,7 +2759,7 @@ export const readCell = <Value>(cell: CellNode<Value>): Value => {
 /** Reads a derived value, refreshing it first if it is not current, and records the read. */
 export const readDerived = <Value>(derived: DerivedNode<Value>): Value => {
   const graph = derived.graph;
-  if (derived.checkedAt !== graph.clock) {
+  if (derived.checkedAt < graph.clock) {
     refreshForRead(graph, derived);
   }
   // `record`, inline: Hermes does not inline it, and this runs on every read.
@@ -2534,7 +2816,7 @@ export const peekDerived = <Value>(derived: DerivedNode<Value>): Value => {
   const outerActive = graph.active;
   graph.active = undefined;
   try {
-    if (derived.checkedAt !== graph.clock) {
+    if (derived.checkedAt < graph.clock) {
       refreshForRead(graph, derived);
     }
     return derived.value as Value;
@@ -2785,7 +3067,7 @@ export class Capture {
         finishRun(graph, node);
         this.checkedClock = clock;
       }
-      graph.walkDepth--;
+      if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
       endObserving(graph, undefined, failed);
     }
   }
@@ -2813,7 +3095,7 @@ export class Capture {
     let changed = true;
     let failed = true;
     try {
-      changed = refreshAll(graph, this.node);
+      changed = sourcesChanged(graph, this.node);
       failed = false;
     } finally {
       endObserving(graph, undefined, failed);
@@ -2824,6 +3106,40 @@ export class Capture {
     return changed;
   }
 }
+
+/** Apply the reads from a pending run or capture. Linking and checking must
+ * share one walk so an atom linked here cannot reuse an earlier walk's stamp.
+ * A reaction that is already active has VALUE status from activate(). */
+const applyReactionReads = (
+  graph: Graph,
+  node: Node,
+  stale: Edge | undefined,
+  relinked: boolean,
+): boolean => {
+  if (!node.linked) {
+    node.status = VALUE;
+    return false;
+  }
+  graph.depth++;
+  let changed = false;
+  let failed = true;
+  if (graph.walkDepth++ === 0) {
+    graph.walk++;
+  }
+  try {
+    // Keep the live edge of a source shared by both reads.
+    if (relinked) reconcile(graph, node, stale, true);
+    changed = sourcesChanged(graph, node);
+    graph.markFloor = graph.clock;
+    graph.lastMarked = undefined;
+    failed = false;
+  } finally {
+    if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
+    endObserving(graph, undefined, failed);
+  }
+  // A hook may have deactivated the reaction during settle.
+  return node.linked && changed;
+};
 
 /**
  * A renderer's observer, or a scheduled watch's. `track` runs a read and
@@ -2933,7 +3249,7 @@ export class Reaction {
         graph.dueTail = node;
         // endregion queue-due
       }
-      graph.walkDepth--;
+      if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
       node.status = VALUE;
       endObserving(graph, undefined, failed);
     }
@@ -2989,7 +3305,7 @@ export class Reaction {
         this.pending = into;
         this.pendingRan = true;
       }
-      graph.walkDepth--;
+      if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
       endObserving(graph, undefined, failed);
     }
   }
@@ -3024,30 +3340,7 @@ export class Reaction {
     for (let edge = node.dependenciesHead; edge !== undefined; edge = edge.nextDependency) {
       edge.observer = node;
     }
-    if (!node.linked) {
-      // Nothing is linked: the list is the one to link.
-      node.status = VALUE;
-      return false;
-    }
-    graph.depth++;
-    let changed = false;
-    let failed = true;
-    if (graph.walkDepth++ === 0) {
-      graph.walk++;
-    }
-    try {
-      // A source both read keeps its live edge. Same reconcile as a run's end.
-      reconcile(graph, node, stale, observed(node));
-      changed = refreshAll(graph, node);
-      node.status = VALUE;
-      graph.markFloor = graph.clock;
-      graph.lastMarked = undefined;
-      failed = false;
-    } finally {
-      graph.walkDepth--;
-      endObserving(graph, undefined, failed);
-    }
-    return node.linked && changed;
+    return applyReactionReads(graph, node, stale, true);
   }
 
   /**
@@ -3104,32 +3397,7 @@ export class Reaction {
       }
       node.dependenciesHead = head;
     }
-    node.status = VALUE;
-    if (!node.linked) {
-      return false;
-    }
-    graph.depth++;
-    let changed = false;
-    let failed = true;
-    // One walk, as `adopt`: an atom the reconcile links is checked by the
-    // refresh, never taken as current from an earlier walk's number.
-    if (graph.walkDepth++ === 0) {
-      graph.walk++;
-    }
-    try {
-      if (relinked) {
-        // A source both read keeps its live edge. Same reconcile as a run's end.
-        reconcile(graph, node, stale, true);
-      }
-      changed = refreshAll(graph, node);
-      graph.markFloor = graph.clock;
-      graph.lastMarked = undefined;
-      failed = false;
-    } finally {
-      graph.walkDepth--;
-      endObserving(graph, undefined, failed);
-    }
-    return node.linked && changed;
+    return applyReactionReads(graph, node, stale, relinked);
   }
 
   /**
@@ -3162,14 +3430,14 @@ export class Reaction {
         }
         // Linked first, so the sources are observed when they are brought
         // current: an atom among them is not volatile.
-        changed = refreshAll(graph, node);
+        changed = sourcesChanged(graph, node);
       } catch (error) {
         // A caller that gets an error holds no release: nothing stays linked.
         node.linked = false;
         unlinkAll(graph, node);
         throw error;
       } finally {
-        graph.walkDepth--;
+        if (--graph.walkDepth === 0 && graph.cycleReads !== undefined) graph.cycleReads = undefined;
       }
       graph.markFloor = graph.clock;
       graph.lastMarked = undefined;
@@ -3197,7 +3465,7 @@ export class Reaction {
     let changed = false;
     let failed = true;
     try {
-      changed = refreshAll(graph, node);
+      changed = sourcesChanged(graph, node);
       graph.markFloor = graph.clock;
       graph.lastMarked = undefined;
       failed = false;
@@ -3233,6 +3501,7 @@ export class Graph {
   versions = 0;
   run = 0;
   runs = 0;
+  /** Kept for compatibility. Positions now expire at the end of each reconciliation. */
   stamps = 0;
   /** Counts outermost walks: a volatile or thrown node is checked once per walk. */
   walk = 0;
@@ -3252,6 +3521,8 @@ export class Graph {
   volatileRun = 0;
   /** The run that met a cycle last: `meetCycle`. */
   cycleRun = 0;
+  /** Allocated on the first cycle, released at the outermost walk exit. */
+  cycleReads: Map<Node, CycleRead> | undefined = undefined;
   active: Node | undefined = undefined;
   /**
    * The place word: what the code running now may do (`nextPlace`,
@@ -3282,8 +3553,8 @@ export class Graph {
   /**
    * A computed value marked at or before this clock is walked again by the
    * next mark that reaches it, even if it looks marked already. Each link and
-   * settle step, which can add a path an earlier mark did not walk, moves it
-   * to the clock and clears `lastMarked`, written out at each site.
+   * settle step moves the floor to the clock and clears `lastMarked`.
+   * Extending cache validity past the clock also ends any pending skip.
    */
   markFloor = -1;
   /**
@@ -3303,7 +3574,9 @@ export class Graph {
   dueTail: Node | undefined = undefined;
   hooksDue: Array<Node> = [];
   hooksSpare: Array<Node> = [];
+  /** Scratch for two non-overlapping walks. Both clear every slot they use. */
   readonly markStack: Array<Edge | undefined> = [];
+  /** Kept for compatibility. Refresh now follows the parent links. */
   readonly checkStack: Array<Node> = [];
   readonly linkStack: Array<Node> = [];
   /** The sources with hooks a link or unlink reached, in the order it reached them. */
@@ -3315,22 +3588,22 @@ export class Graph {
   }
 
   cell<Value>(initial: Value, options?: Options<Value>): CellNode<Value> {
-    return makeSource(
-      this,
-      CELL,
-      initial,
-      (options?.equals ?? Object.is) as Equals<unknown>,
-      options?.label,
+    const equals = (options?.equals ?? Object.is) as Equals<unknown>;
+    const label = options?.label;
+    return (
+      label === undefined
+        ? makeSource(this, CELL, initial, equals)
+        : makeLabeledCell(this, initial, equals, label)
     ) as CellNode<Value>;
   }
 
   /** `cell` with `equals` alone: a host that makes many cells pays no options object per cell. */
   cellComparing<Value>(initial: Value, equals: Equals<Value>): CellNode<Value> {
-    return makeSource(this, CELL, initial, equals as Equals<unknown>, undefined) as CellNode<Value>;
+    return makeSource(this, CELL, initial, equals as Equals<unknown>) as CellNode<Value>;
   }
 
   atom(): AtomNode {
-    return makeSource(this, ATOM, undefined, Object.is, undefined) as AtomNode;
+    return makeSource(this, ATOM, undefined, Object.is) as AtomNode;
   }
 
   derived<Value>(
@@ -3348,7 +3621,7 @@ export class Graph {
   }
 
   watch<Value>(
-    select: (argument: never) => Value,
+    select: ((argument: never) => Value) | CellNode<Value> | DerivedNode<Value>,
     effect?: (value: Value, previous: Value) => void,
     options?: Options<Value>,
   ): () => void {
@@ -3364,11 +3637,20 @@ export class Graph {
     const node = makeObserver(
       this,
       WATCH,
-      select,
+      typeof select === "function" ? select : undefined,
       effect as ((value: unknown, previous: unknown) => void) | undefined,
       (options?.equals ?? Object.is) as Equals<unknown>,
       options?.label ?? "watch",
     );
+    if (typeof select !== "function") {
+      if (select.graph !== this || (select.kind !== CELL && select.kind !== DERIVED)) {
+        throw new SorusUsageError(
+          "sorus/foreign-source",
+          "sorus: watch needs a cell or derived value from this graph",
+        );
+      }
+      node.cause = select;
+    }
     // If the first run's settle throws through a reporter, the caller gets no
     // stop function, so nothing stays watched.
     try {
@@ -3389,7 +3671,19 @@ export class Graph {
       disposeWatch(this, node);
       throw error;
     }
-    return () => disposeWatch(this, node);
+    // The stop may outlive its caller's entire graph. Keep only the live
+    // watch. A refused stop leaves it linked and retryable, while a failure
+    // reported after unlinking must not retain the watch.
+    let watched: Node | undefined = node;
+    return () => {
+      const current = watched;
+      if (current === undefined) return;
+      try {
+        disposeWatch(current.graph, current);
+      } finally {
+        if (!current.linked) watched = undefined;
+      }
+    };
   }
 
   /**

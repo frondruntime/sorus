@@ -723,6 +723,31 @@ describe("a capture and Reaction.follow", () => {
     reaction.deactivate();
   });
 
+  for (const method of ["adopt", "follow"] as const) {
+    test(`${method} reports no change if a new source's hook deactivates the reaction`, () => {
+      const graph = new Graph();
+      const old = graph.cell(0);
+      const next = graph.cell(1);
+      const reaction = new Reaction(graph, () => {});
+      reaction.track(() => readCell(old));
+      reaction.activate();
+      const capture = new Capture(graph);
+      if (method === "adopt") reaction.trackPending(() => readCell(next));
+      else capture.run(() => readCell(next));
+      graph.batch(() => writeCell(next, 2));
+      graph.onObserved(next, () => {
+        reaction.deactivate();
+        return undefined;
+      });
+
+      const changed = method === "adopt" ? reaction.adopt() : reaction.follow(capture);
+      expect(changed).toBe(false);
+      expect(observerCount(old)).toBe(0);
+      expect(observerCount(next)).toBe(0);
+      expectAtRest(graph);
+    });
+  }
+
   test("a capture that throws keeps what it read", () => {
     const graph = new Graph();
     const a = graph.cell(1);
@@ -938,4 +963,29 @@ describe("a reaction's track that writes", () => {
     reaction.deactivate();
     expectAtRest(graph);
   });
+});
+
+test("either duplicate remover ends the shared hook only once, even across replacement", () => {
+  const graph = new Graph();
+  const cell = graph.cell(0);
+  const stop = graph.watch(cell);
+  let count = 0;
+  const start = () => {
+    count++;
+    return () => {
+      count--;
+    };
+  };
+  const first = graph.onObserved(cell, start);
+  const second = graph.onObserved(cell, start);
+  expect(count).toBe(1);
+  second();
+  expect(count).toBe(0);
+  const current = graph.onObserved(cell, start);
+  first();
+  expect(count).toBe(1);
+  current();
+  expect(count).toBe(0);
+  stop();
+  expectAtRest(graph);
 });
