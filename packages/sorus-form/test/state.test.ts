@@ -3,7 +3,7 @@ import { Box, Computed, Realm, Source } from "@frondruntime/sorus";
 import { held, record, testRealm } from "@frondruntime/sorus/testing";
 import { Effect, Exit, Schema } from "effect";
 import { Form } from "../src/index.ts";
-import { codes, Required, sleep } from "./helpers.ts";
+import { codes, Required, sleep, thrownCode } from "./helpers.ts";
 
 const realm = Realm.make();
 const peek = Source.peek;
@@ -12,145 +12,138 @@ const peek = Source.peek;
 // biome-ignore lint/suspicious/noExplicitAny: the mistakes below do not compile.
 const loose = <T>(value: T): any => value;
 
+/** A field with no declared start: `make` gives it one, or a rule gives `$initial`. */
 const Name = Form.field(Schema.String);
+/** A field that starts empty in every form. */
+const Blank = Form.field(Schema.String, { initial: "" });
 
-describe("Form.state", () => {
-  test("states every part once, in one update, and answers its entries", () => {
+describe("Form.rules", () => {
+  test("rules the parts once, in one update, and answers its entries", () => {
     const $issues = Computed.make(realm, () => ["taken"] as const);
     class Profile extends Form.Class({
       name: "profile",
-      fields: { name: Name, nick: Name },
+      fields: { name: Form.field(Schema.String, { initial: "Ada" }), nick: Name },
     }) {
-      readonly state = Form.state(this, {
-        name: { initial: "Ada" },
-        nick: { initial: "", $issues },
+      readonly rules = Form.rules(this, {
+        nick: { $issues },
       });
     }
-    const form = Profile.make(realm);
-    expect(form.state.nick.$issues).toBe($issues);
+    const form = Profile.make(realm, { nick: "" });
+    expect(form.rules.nick.$issues).toBe($issues);
     expect(peek(form.$value)).toEqual({ name: "Ada", nick: "" });
     expect(peek(form.$isDirty)).toBe(false);
     expect(codes(peek(form.$issues))).toEqual(["taken"]);
   });
 
-  test("a part's $value reads undefined before the state runs; a kit member throws", () => {
+  test("a part's $value reads its start before the rules run; a kit member throws sorus-form/rules-missing", () => {
     const seen: Array<unknown> = [];
-    class Early extends Form.Class({ name: "early", fields: { name: Name } }) {
+    class Early extends Form.Class({
+      name: "early",
+      fields: { name: Form.field(Schema.String, { initial: "x" }) },
+    }) {
       readonly before = seen.push(peek(this.fields.name.$value));
-      readonly issues = (() => {
-        try {
-          peek(this.fields.name.$issues);
-          return "read";
-        } catch (error) {
-          return (error as { code?: string }).code;
-        }
-      })();
-      readonly state = Form.state(this, { name: { initial: "x" } });
+      readonly issues = thrownCode(() => peek(this.fields.name.$issues));
+      readonly rules = Form.rules(this, {});
     }
     const form = Early.make(realm);
-    expect(seen).toEqual([undefined]);
-    expect(form.issues).toBe("sorus-form/state-missing");
-    // The throw is not kept: the state ran since, and the member reads it.
+    expect(seen).toEqual(["x"]);
+    expect(form.issues).toBe("sorus-form/rules-missing");
+    // The throw is not kept: the rules ran since, and the member reads them.
     expect(peek(form.fields.name.$issues)).toEqual([]);
     expect(peek(form.fields.name.$value)).toBe("x");
   });
 
-  test("make throws when the class states nothing; new throws at the first read", () => {
-    const Bare = loose(Form.Class({ name: "bare", fields: { name: Name } }));
-    const NoState = loose(class extends Bare {});
-    expect(() => NoState.make(realm)).toThrow(/sorus-form: the form "bare" was made with no state/);
-    const form = new NoState(realm);
-    expect(() => peek(form.fields.name.$isIncluded)).toThrow(
-      /read before its form's state stated it/,
+  test("make gives a body with no rules none; new throws sorus-form/made-by-new", () => {
+    class NoRules extends Form.Class({ name: "bare", fields: { name: Name } }) {}
+    const form = NoRules.make(realm, { name: "a" });
+    expect(peek(form.fields.name.$isIncluded)).toBe(true);
+    expect(peek(form.fields.name.$issues)).toEqual([]);
+    expect(thrownCode(() => new (loose(NoRules))(realm, { name: "a" }))).toBe(
+      "sorus-form/made-by-new",
     );
   });
 
-  test("a second Form.state for one form throws", () => {
-    class Twice extends Form.Class({ name: "twice", fields: { name: Name } }) {
-      readonly state = Form.state(this, { name: { initial: "" } });
+  test("a second Form.rules for one form throws sorus-form/rules-twice", () => {
+    class Twice extends Form.Class({ name: "twice", fields: { name: Blank } }) {
+      readonly rules = Form.rules(this, {});
       again() {
-        return Form.state(this, { name: { initial: "" } });
+        return Form.rules(this, {});
       }
     }
     const form = Twice.make(realm);
-    expect(() => form.again()).toThrow(expect.objectContaining({ code: "sorus-form/state-twice" }));
+    expect(thrownCode(() => form.again())).toBe("sorus-form/rules-twice");
   });
 
-  test("an entry left out, an undeclared part, and an unknown key each throw at the call", () => {
-    const throwsWith = (entries: unknown, code: string) => {
+  test("an undeclared part, an unknown key, and a misplaced start each throw at the call", () => {
+    const codeOf = (entries: unknown): string | undefined => {
       class Broken extends Form.Class({ name: "broken", fields: { a: Name, b: Name } }) {
-        readonly state = Form.state(this, loose(entries));
+        readonly rules = Form.rules(this, loose(entries));
       }
-      expect(() => Broken.make(realm)).toThrow(expect.objectContaining({ code }));
+      return thrownCode(() => Broken.make(realm, { a: "", b: "" }));
     };
-    throwsWith({ a: { initial: "" } }, "sorus-form/state-incomplete");
-    throwsWith({ a: { initial: "" }, b: { initial: "" }, c: {} }, "sorus-form/unknown-part");
-    throwsWith(
-      { a: { initial: "" }, b: { initial: "", $isDisbled: Box.make(realm, true) } },
-      "sorus-form/unknown-key",
-    );
-    throwsWith({ a: { initial: "" }, b: {} }, "sorus-form/state-incomplete");
-    throwsWith(
-      { a: { initial: "" }, b: { initial: "", $initial: Box.make(realm, "") } },
-      "sorus-form/initial-derived",
-    );
-    throwsWith(
-      { a: { initial: "" }, b: { initial: "", $isDisabled: () => true } },
-      "sorus-form/not-observable",
-    );
-    throwsWith(
-      { a: { initial: "" }, b: { initial: "", $isIncluded: Box.make(realm, true) } },
+    // Rules are partial: a part with nothing to say has no entry, or an empty one.
+    expect(codeOf({})).toBeUndefined();
+    expect(codeOf({ b: {} })).toBeUndefined();
+    expect(codeOf({ b: 1 })).toBe("sorus-form/rules-incomplete");
+    expect(codeOf({ a: {}, c: {} })).toBe("sorus-form/rule-unknown-part");
+    expect(codeOf({ b: { $isDisbled: Box.make(realm, true) } })).toBe("sorus-form/unknown-key");
+    expect(codeOf({ b: { initial: "" } })).toBe("sorus-form/initial-in-rules");
+    // `make` gave b a start, and its rules give $initial.
+    expect(codeOf({ b: { $initial: Box.make(realm, "") } })).toBe("sorus-form/start-twice");
+    expect(codeOf({ b: { $isDisabled: () => true } })).toBe("sorus-form/not-observable");
+    expect(codeOf({ b: { $isIncluded: Box.make(realm, true) } })).toBe(
       "sorus-form/is-included-not-optional",
     );
     // The old wrapper names two parts the form does not declare.
-    throwsWith({ initial: () => ({}), fields: { a: {}, b: {} } }, "sorus-form/unknown-part");
+    expect(codeOf({ initial: () => ({}), fields: { a: {}, b: {} } })).toBe(
+      "sorus-form/rule-unknown-part",
+    );
   });
 
   test("an optional part with no $isIncluded throws; normalize on a group throws", () => {
     class Optional extends Form.Class({
       name: "optional",
-      fields: { note: Form.field(Schema.String, { optional: true }) },
+      fields: { note: Form.field(Schema.String, { initial: "", optional: true }) },
     }) {
-      readonly state = Form.state(this, loose({ note: { initial: "" } }));
+      readonly rules = Form.rules(this, loose({ note: {} }));
     }
-    expect(() => Optional.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/state-incomplete" }),
-    );
+    expect(thrownCode(() => Optional.make(realm))).toBe("sorus-form/rules-incomplete");
     class Normalized extends Form.Class({
       name: "normalized",
-      fields: { address: Form.group({ fields: { city: Name } }) },
+      fields: { address: Form.group({ fields: { city: Blank } }) },
     }) {
-      readonly state = Form.state(
-        this,
-        loose({ address: { fields: { city: { initial: "" } }, normalize: () => "" } }),
-      );
+      readonly rules = Form.rules(this, loose({ address: { normalize: () => "" } }));
     }
-    expect(() => Normalized.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/normalize-not-field" }),
-    );
+    expect(thrownCode(() => Normalized.make(realm))).toBe("sorus-form/normalize-not-field");
   });
 
-  test("an entry's $issues that is not an array throws when the part reads it", () => {
-    class Single extends Form.Class({ name: "single", fields: { a: Name } }) {
-      readonly state = Form.state(this, {
-        a: { initial: "", $issues: loose(Computed.make(realm, () => "one")) },
+  test("a rule's $issues that is not an array throws when the part reads it", () => {
+    class Single extends Form.Class({ name: "single", fields: { a: Blank } }) {
+      readonly rules = Form.rules(this, {
+        a: { $issues: loose(Computed.make(realm, () => "one")) },
       });
     }
     const form = Single.make(realm);
-    expect(() => peek(form.fields.a.$issues)).toThrow(
-      expect.objectContaining({ code: "sorus-form/issues-not-array" }),
-    );
+    expect(thrownCode(() => peek(form.fields.a.$issues))).toBe("sorus-form/issues-not-array");
   });
 
-  test("a declaration with initial, or a list of a group that states nothing, throws at the call", () => {
-    expect(() => Form.field(Schema.String, loose({ initial: "" }))).toThrow(
-      expect.objectContaining({ code: "sorus-form/unknown-key" }),
+  test("a group declaration with initial, a list item that needs rules, and a second Form.Class argument throw", () => {
+    expect(thrownCode(() => Form.group(loose({ fields: { a: Name }, initial: {} })))).toBe(
+      "sorus-form/unknown-key",
     );
-    expect(() => Form.list(loose(Form.group({ fields: { a: Name } })))).toThrow(
-      expect.objectContaining({ code: "sorus-form/state-missing" }),
-    );
-    expect(() => loose(Form.Class)({ name: "x", fields: {} }, { disabled: {} })).toThrow(
-      expect.objectContaining({ code: "sorus-form/unknown-key" }),
+    // A list item has no holder to rule it: a group whose optional part needs
+    // rules throws when an item is made.
+    const Noted = Form.group({
+      fields: { note: Form.field(Schema.String, { initial: "", optional: true }) },
+    });
+    class Notes extends Form.Class({
+      name: "notes",
+      fields: { notes: Form.list(loose(Noted)) },
+    }) {}
+    const form = Notes.make(realm);
+    expect(thrownCode(() => form.fields.notes.add())).toBe("sorus-form/rules-incomplete");
+    expect(thrownCode(() => loose(Form.Class)({ name: "x", fields: {} }, { disabled: {} }))).toBe(
+      "sorus-form/unknown-key",
     );
   });
 });
@@ -163,9 +156,9 @@ describe("$initial", () => {
       dependencies: Form.dependencies<{ readonly $quote: Box<string> }>(),
       fields: { stop: Form.field(Schema.NumberFromString) },
     }) {
-      readonly state = Form.state(this, { stop: { $initial: this.dependencies.$quote } });
+      readonly rules = Form.rules(this, { stop: { $initial: this.dependencies.$quote } });
     }
-    return { form: Order.make(local, { $quote }), $quote };
+    return { form: Order.make(local, {}, { $quote }), $quote };
   };
   const quote = ($quote: Box<string>, value: string, local: Realm = realm) =>
     Realm.update(local, (_read, write) => {
@@ -194,12 +187,8 @@ describe("$initial", () => {
     form.fields.stop.reset();
     quote($quote, "130");
     expect(peek(form.fields.stop.$value)).toBe("130");
-    expect(() => form.fields.stop.reset("1")).toThrow(
-      expect.objectContaining({ code: "sorus-form/initial-derived" }),
-    );
-    expect(() => form.reset({ stop: "1" })).toThrow(
-      expect.objectContaining({ code: "sorus-form/initial-derived" }),
-    );
+    expect(thrownCode(() => form.fields.stop.reset("1"))).toBe("sorus-form/initial-derived");
+    expect(thrownCode(() => form.reset({ stop: "1" }))).toBe("sorus-form/initial-derived");
   });
 
   test("a default lands in the update that changes what it reads: a watch sees it once", () => {
@@ -244,24 +233,23 @@ describe("a refetch through encode", () => {
         readonly $bankCode: Box<string>;
       }>(),
       fields: {
-        name: Form.field(Schema.String),
-        amount: Form.field(Form.NumberInput),
+        name: Form.field(Schema.String, { initial: "A" }),
+        amount: Form.field(Form.NumberInput, { initial: "15" }),
         country: Form.field(Schema.String),
         bank: Form.group({
-          fields: { account: Form.field(Schema.String), code: Form.field(Schema.String) },
+          fields: {
+            account: Form.field(Schema.String, { initial: "" }),
+            code: Form.field(Schema.String),
+          },
         }),
       },
     }) {
-      readonly state = Form.state(this, {
-        name: { initial: "A" },
-        amount: { initial: "15" },
+      readonly rules = Form.rules(this, {
         country: { $initial: this.dependencies.$defaultCountry },
-        bank: {
-          fields: { account: { initial: "" }, code: { $initial: this.dependencies.$bankCode } },
-        },
+        bank: { fields: { code: { $initial: this.dependencies.$bankCode } } },
       });
     }
-    const form = Beneficiary.make(local, { $defaultCountry, $bankCode });
+    const form = Beneficiary.make(local, {}, { $defaultCountry, $bankCode });
     const set = (box: Box<string>, value: string) =>
       Realm.update(local, (_read, write) => {
         write(box, value);
@@ -283,7 +271,7 @@ describe("a refetch through encode", () => {
     expect(peek(form.fields.country.$value)).toBe("it");
   });
 
-  test("encode leaves out every field whose entry holds $initial, in a nested group too", () => {
+  test("encode leaves out every field whose rules give $initial, in a nested group too", () => {
     const { form } = make();
     const record = form.encode(saved);
     expect(Object.hasOwn(record, "country")).toBe(false);
@@ -309,10 +297,12 @@ describe("a refetch through encode", () => {
     const Line = Form.group(
       {
         dependencies: Form.dependencies<{ readonly $currency: Box<string> }>(),
-        fields: { sku: Form.field(Schema.String), currency: Form.field(Schema.String) },
+        fields: {
+          sku: Form.field(Schema.String, { initial: "" }),
+          currency: Form.field(Schema.String),
+        },
       },
       ({ dependencies }) => ({
-        sku: { initial: "" },
         currency: { $initial: dependencies.$currency },
       }),
     );
@@ -320,10 +310,8 @@ describe("a refetch through encode", () => {
       name: "lines",
       dependencies: Form.dependencies<{ readonly $currency: Box<string> }>(),
       fields: { lines: Form.list(Line) },
-    }) {
-      readonly state = Form.state(this, { lines: { initial: [] } });
-    }
-    const held = Lines.make(local, { $currency });
+    }) {}
+    const held = Lines.make(local, {}, { $currency });
     held.fields.lines.add();
     const two = [
       { sku: "b", currency: "USD" },
@@ -337,8 +325,8 @@ describe("a refetch through encode", () => {
     // Open limit: a list holding no item encodes every key of the record.
     held.fields.lines.change([]);
     held.reset({ lines: [] });
-    expect(() => held.reset(held.encode({ lines: two }))).toThrow(
-      expect.objectContaining({ code: "sorus-form/initial-derived" }),
+    expect(thrownCode(() => held.reset(held.encode({ lines: two })))).toBe(
+      "sorus-form/initial-derived",
     );
   });
 });
@@ -348,15 +336,18 @@ describe("$output", () => {
     class Amounts extends Form.Class({
       name: "amounts",
       fields: {
-        enabled: Form.field(Schema.Boolean),
-        amount: Form.field(Form.NumberInput, { optional: true }),
-        pair: Form.group({ fields: { left: Form.field(Required), right: Name } }),
+        enabled: Form.field(Schema.Boolean, { initial: true }),
+        amount: Form.field(Form.NumberInput, { initial: "2", optional: true }),
+        pair: Form.group({
+          fields: {
+            left: Form.field(Required, { initial: "" }),
+            right: Form.field(Schema.String, { initial: "r" }),
+          },
+        }),
       },
     }) {
-      readonly state = Form.state(this, {
-        enabled: { initial: true },
-        amount: { initial: "2", $isIncluded: this.fields.enabled.$value },
-        pair: { fields: { left: { initial: "" }, right: { initial: "r" } } },
+      readonly rules = Form.rules(this, {
+        amount: { $isIncluded: this.fields.enabled.$value },
       });
     }
     const form = Amounts.make(realm);
@@ -372,12 +363,14 @@ describe("$output", () => {
     expect(peek(form.$output)).toEqual({ enabled: false, pair: { left: "l", right: "r" } });
   });
 
-  test("an entry's issues are read only while the schemas accept the input", () => {
+  test("a rule's issues are read only while the schemas accept the input", () => {
     let runs = 0;
-    class Gate extends Form.Class({ name: "gate", fields: { a: Form.field(Required) } }) {
-      readonly state = Form.state(this, {
+    class Gate extends Form.Class({
+      name: "gate",
+      fields: { a: Form.field(Required, { initial: "" }) },
+    }) {
+      readonly rules = Form.rules(this, {
         a: {
-          initial: "",
           $issues: Computed.make(this.realm, (read) => {
             runs += 1;
             return read(this.fields.a.$output) === "bad" ? ["bad"] : [];
@@ -397,12 +390,10 @@ describe("groups", () => {
   const Line = Form.group(
     {
       dependencies: Form.dependencies<{ readonly $stock: Box<number> }>(),
-      fields: { sku: Name, quantity: Form.field(Schema.NumberFromString) },
+      fields: { sku: Blank, quantity: Form.field(Schema.NumberFromString, { initial: "1" }) },
     },
     (group) => ({
-      sku: { initial: "" },
       quantity: {
-        initial: "1",
         $issues: Computed.make(group.realm, (read) => {
           const quantity = read(group.fields.quantity.$output);
           return quantity !== undefined && quantity > read(group.dependencies.$stock)
@@ -418,19 +409,18 @@ describe("groups", () => {
     dependencies: Form.dependencies<{ readonly $stock: Box<number> }>(),
     fields: {
       first: Line,
-      delivery: Form.group({ fields: { country: Name, postal: Name } }),
-      lines: Form.list(Line, { key: (line) => line.sku }),
-      tags: Form.list(Name),
+      delivery: Form.group({
+        fields: { country: Form.field(Schema.String, { initial: "DE" }), postal: Blank },
+      }),
+      lines: Form.list(Line, { key: (line) => line.sku, initial: [{ sku: "B", quantity: "2" }] }),
+      tags: Form.list(Name, { initial: ["new"] }),
     },
   }) {
-    readonly state = Form.state(this, {
-      first: { initial: { sku: "A" } },
+    readonly rules = Form.rules(this, {
       delivery: {
         fields: {
-          country: { initial: "DE" },
           postal: {
-            initial: "",
-            // A group its holder states reads the holder's other parts.
+            // A group its holder rules reads the holder's other parts.
             $issues: Computed.make(this.realm, (read) =>
               read(this.fields.delivery.fields.country.$value) === "DE" &&
               read(this.fields.delivery.fields.postal.$value).length !== 5
@@ -440,13 +430,10 @@ describe("groups", () => {
           },
         },
       },
-      lines: { initial: [{ sku: "B", quantity: "2" }] },
-      tags: { initial: ["new"] },
     });
   }
-
-  test("a group that states itself starts where its state function starts it; the holder moves any part", () => {
-    const form = Invoice.make(realm, { $stock: Box.make(realm, 5) });
+  test("a group with its own rules starts where its fields declare; the holder's make moves any part", () => {
+    const form = Invoice.make(realm, { first: { sku: "A" } }, { $stock: Box.make(realm, 5) });
     expect(peek(form.fields.first.$value)).toEqual({ sku: "A", quantity: "1" });
     expect(peek(form.fields.first.$isDirty)).toBe(false);
     form.fields.first.fields.quantity.change("9");
@@ -455,16 +442,16 @@ describe("groups", () => {
     ]);
   });
 
-  test("a group its holder states reads the holder's body", () => {
-    const form = Invoice.make(realm, { $stock: Box.make(realm, 5) });
+  test("a group its holder rules reads the holder's body", () => {
+    const form = Invoice.make(realm, { first: { sku: "A" } }, { $stock: Box.make(realm, 5) });
     expect(codes(peek(form.fields.delivery.fields.postal.$issues))).toEqual(["postal"]);
     form.fields.delivery.fields.postal.change("10115");
     expect(peek(form.fields.delivery.$isValid)).toBe(true);
   });
 
-  test("each list item runs the item's state function; add starts one there", () => {
+  test("each list item runs the item's rules function; add starts one from the declaration", () => {
     const $stock = Box.make(realm, 5);
-    const form = Invoice.make(realm, { $stock });
+    const form = Invoice.make(realm, { first: { sku: "A" } }, { $stock });
     const lines = form.fields.lines;
     expect(peek(lines.$value)).toEqual([{ sku: "B", quantity: "2" }]);
     const key = lines.add();
@@ -484,47 +471,39 @@ describe("groups", () => {
     expect(peek(lines.$value)).toEqual([{ sku: "B", quantity: "2" }]);
   });
 
-  test("a list of fields takes each item's input; one with none throws", () => {
-    const form = Invoice.make(realm, { $stock: Box.make(realm, 5) });
+  test("a list of fields with no declared start takes each item's input; one with none throws", () => {
+    const form = Invoice.make(realm, { first: { sku: "A" } }, { $stock: Box.make(realm, 5) });
     form.fields.tags.add("sale");
     expect(peek(form.fields.tags.$value)).toEqual(["new", "sale"]);
-    expect(() => loose(form.fields.tags).add()).toThrow(
-      expect.objectContaining({ code: "sorus-form/state-incomplete" }),
-    );
+    expect(thrownCode(() => loose(form.fields.tags).add())).toBe("sorus-form/start-missing");
   });
 
-  test("a group's state function that leaves a part out throws when the group is made", () => {
+  test("a group's rules function that gives no start to a field with none throws when the group is made", () => {
     const Partial = Form.group(
       { fields: { a: Name, b: Name } },
-      loose(() => ({ a: { initial: "" } })),
+      loose(() => ({ a: { $initial: Box.make(realm, "") } })),
     );
-    class Holder extends Form.Class({ name: "holder", fields: { partial: Partial } }) {
-      readonly state = Form.state(this, { partial: {} });
-    }
-    expect(() => Holder.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/state-incomplete" }),
-    );
+    class Holder extends Form.Class({ name: "holder", fields: { partial: Partial } }) {}
+    expect(thrownCode(() => Holder.make(realm))).toBe("sorus-form/start-missing");
   });
 
-  test("a group stated by its holder with no fields, or a stated group given fields, throws", () => {
-    class NoFields extends Form.Class({
-      name: "no-fields",
+  test("a group its holder rules with no start for a field, or a ruled group given fields, throws", () => {
+    class NoStart extends Form.Class({
+      name: "no-start",
       fields: { section: Form.group({ fields: { a: Name } }) },
-    }) {
-      readonly state = Form.state(this, loose({ section: {} }));
-    }
-    expect(() => NoFields.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/state-incomplete" }),
+    }) {}
+    expect(thrownCode(() => loose(NoStart).make(realm, { section: {} }))).toBe(
+      "sorus-form/start-missing",
     );
     class Both extends Form.Class({
       name: "both",
       dependencies: Form.dependencies<{ readonly $stock: Box<number> }>(),
       fields: { line: Line },
     }) {
-      readonly state = Form.state(this, loose({ line: { fields: { sku: { initial: "" } } } }));
+      readonly rules = Form.rules(this, loose({ line: { fields: { sku: {} } } }));
     }
-    expect(() => Both.make(realm, { $stock: Box.make(realm, 1) })).toThrow(
-      expect.objectContaining({ code: "sorus-form/unknown-key" }),
+    expect(thrownCode(() => Both.make(realm, {}, { $stock: Box.make(realm, 1) }))).toBe(
+      "sorus-form/unknown-key",
     );
   });
 });
@@ -542,11 +521,10 @@ describe("Form.checkEffect", () => {
   class SignUp extends Form.Class({
     name: "sign-up",
     dependencies: Form.dependencies<Accounts>(),
-    fields: { email: Form.field(Required) },
+    fields: { email: Form.field(Required, { initial: "" }) },
   }) {
-    readonly state = Form.state(this, {
+    readonly rules = Form.rules(this, {
       email: {
-        initial: "",
         $issues: Form.checkEffect(
           this.fields.email,
           (email) =>
@@ -562,7 +540,7 @@ describe("Form.checkEffect", () => {
   test("runs for the field's output while observed, counts in $isValidating, and lands its issues", async () => {
     using local = testRealm();
     const calls: Array<string> = [];
-    const form = SignUp.make(local, Accounts(new Set(["a@b"]), calls));
+    const form = SignUp.make(local, {}, Accounts(new Set(["a@b"]), calls));
     form.fields.email.change("a@b");
     const exit = await Effect.runPromiseExit(form.submit());
     expect(Exit.isFailure(exit)).toBe(true);
@@ -579,44 +557,41 @@ describe("Form.checkEffect", () => {
 
   test("does not run while $output reads undefined", async () => {
     const calls: Array<string> = [];
-    const form = SignUp.make(realm, Accounts(new Set(), calls));
+    const form = SignUp.make(realm, {}, Accounts(new Set(), calls));
     await Effect.runPromiseExit(form.submit());
     expect(calls).toEqual([]);
   });
 
-  test("placed under another part, never placed, or made after the state, it throws", () => {
-    class Elsewhere extends Form.Class({ name: "elsewhere", fields: { a: Name, b: Name } }) {
-      readonly state = Form.state(this, {
-        a: { initial: "" },
-        b: { initial: "", $issues: Form.checkEffect(this.fields.a, () => Effect.succeed([])) },
+  test("placed under another part, never placed, or made after the rules, it throws", () => {
+    class Elsewhere extends Form.Class({ name: "elsewhere", fields: { a: Blank, b: Blank } }) {
+      readonly rules = Form.rules(this, {
+        b: { $issues: Form.checkEffect(this.fields.a, () => Effect.succeed([])) },
       });
     }
-    expect(() => Elsewhere.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/check-effect-unplaced" }),
-    );
-    class Unplaced extends Form.Class({ name: "unplaced", fields: { a: Name } }) {
+    expect(thrownCode(() => Elsewhere.make(realm))).toBe("sorus-form/check-effect-unplaced");
+    class Unplaced extends Form.Class({ name: "unplaced", fields: { a: Blank } }) {
       readonly $check = Form.checkEffect(this.fields.a, () => Effect.succeed([]));
-      readonly state = Form.state(this, { a: { initial: "" } });
+      readonly rules = Form.rules(this, {});
     }
-    expect(() => Unplaced.make(realm)).toThrow(
-      expect.objectContaining({ code: "sorus-form/check-effect-unplaced" }),
-    );
-    class Late extends Form.Class({ name: "late", fields: { a: Name } }) {
-      readonly state = Form.state(this, { a: { initial: "" } });
+    expect(thrownCode(() => Unplaced.make(realm))).toBe("sorus-form/check-effect-unplaced");
+    class Late extends Form.Class({ name: "late", fields: { a: Blank } }) {
+      readonly rules = Form.rules(this, {});
       late() {
         return Form.checkEffect(this.fields.a, () => Effect.succeed([]));
       }
     }
-    expect(() => Late.make(realm).late()).toThrow(
-      expect.objectContaining({ code: "sorus-form/check-effect-unplaced" }),
-    );
+    expect(thrownCode(() => Late.make(realm).late())).toBe("sorus-form/check-effect-unplaced");
   });
 });
 
 describe("in the realm", () => {
-  test("Form.state inside a running update joins it", () => {
-    class Nested extends Form.Class({ name: "nested", fields: { a: Name } }) {
-      readonly state = Form.state(this, { a: { initial: "x" } });
+  test("Form.rules inside a running update joins it", () => {
+    const $locked = Box.make(realm, true);
+    class Nested extends Form.Class({
+      name: "nested",
+      fields: { a: Form.field(Schema.String, { initial: "x" }) },
+    }) {
+      readonly rules = Form.rules(this, { a: { $isDisabled: $locked } });
     }
     let made: Nested | undefined;
     Realm.update(realm, () => {
@@ -624,13 +599,16 @@ describe("in the realm", () => {
       return undefined;
     });
     expect(peek((made as Nested).fields.a.$value)).toBe("x");
+    expect(peek((made as Nested).fields.a.$isDisabled)).toBe(true);
   });
 
-  test("an entry may hand over a box as its computed value", () => {
-    const Flag = Schema.Boolean;
+  test("a rule may hand over a box as its computed value", () => {
     const $locked = Box.make(realm, false);
-    class Locked extends Form.Class({ name: "locked", fields: { a: Form.field(Flag) } }) {
-      readonly state = Form.state(this, { a: { initial: false, $isDisabled: $locked } });
+    class Locked extends Form.Class({
+      name: "locked",
+      fields: { a: Form.field(Schema.Boolean, { initial: false }) },
+    }) {
+      readonly rules = Form.rules(this, { a: { $isDisabled: $locked } });
     }
     const form = Locked.make(realm);
     Realm.update(realm, (_read, write) => {
@@ -640,14 +618,18 @@ describe("in the realm", () => {
     expect(peek(form.fields.a.$isDisabled)).toBe(true);
   });
 
-  test("a body member named $entry or stated does not shadow what the kit keeps", () => {
-    class Shadowing extends Form.Class({ name: "shadowing", fields: { a: Name } }) {
+  test("a body member named $entry or ruled does not shadow what the kit keeps", () => {
+    class Shadowing extends Form.Class({
+      name: "shadowing",
+      fields: { a: Form.field(Schema.String, { initial: "x" }) },
+    }) {
       readonly $entry = Computed.make(this.realm, (read) => read(this.fields.a.$value));
-      readonly stated = "mine";
-      readonly state = Form.state(this, { a: { initial: "x" } });
+      readonly ruled = "mine";
+      readonly rules = Form.rules(this, {});
     }
     const form = Shadowing.make(realm);
     expect(peek(form.$entry)).toBe("x");
+    expect(form.ruled).toBe("mine");
     expect(peek(form.fields.a.$isIncluded)).toBe(true);
     expect(peek(form.$isValid)).toBe(true);
   });

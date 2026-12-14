@@ -1,18 +1,13 @@
 /**
- * Type contract for `Form.Class`, `Form.state`, `Form.group`, and
+ * Type contract for `Form.Class`, `Form.rules`, `Form.group`, and
  * `Form.list`, checked by `bun run typecheck`. Each `@ts-expect-error` is a
- * mistake the type checker must refuse; the rest must compile with no
- * annotation in an entry.
+ * mistake the type checker must refuse at its own line; the rest must
+ * compile with no annotation in an entry.
  */
 
 import { Computed, type Read, type Realm, Source } from "@frondruntime/sorus";
 import { Effect, Schema } from "effect";
-import {
-  Form,
-  type FormInvalidError,
-  type FormSubmittingError,
-  type Issues,
-} from "../src/index.ts";
+import { Form, type FormInvalidError, type FormSubmittingError } from "../src/index.ts";
 
 declare const realm: Realm;
 declare const $last: Computed<number>;
@@ -23,19 +18,18 @@ const expectType = <T extends true>(_proof?: T): void => undefined;
 
 const Amount = Schema.NumberFromString;
 
-// A group that states itself: reused, and the item of a list. Its entries
-// read its own parts, typed from its declaration.
+// A group with its own rules: reused, and the item of a list. Its fields
+// declare their starts; its entries read its own parts, typed from its
+// declaration.
 const Leg = Form.group(
   {
     fields: {
-      side: Form.field(Schema.Literals(["buy", "sell"])),
-      size: Form.field(Amount),
+      side: Form.field(Schema.Literals(["buy", "sell"]), { initial: "buy" }),
+      size: Form.field(Amount, { initial: "" }),
     },
   },
   (group) => ({
-    side: { initial: "buy" },
     size: {
-      initial: "",
       $isDisabled: Computed.make(group.realm, (read) => read(group.fields.side.$value) === "sell"),
     },
   }),
@@ -45,20 +39,17 @@ class Ticket extends Form.Class({
   name: "ticket",
   dependencies: Form.dependencies<{ readonly $last: Computed<number> }>(),
   fields: {
-    type: Form.field(Schema.Literals(["limit", "market"])),
+    type: Form.field(Schema.Literals(["limit", "market"]), { initial: "limit" }),
     price: Form.field(Amount, { optional: true }),
-    amount: Form.field(Amount, { normalize: (input) => input.trim() }),
+    amount: Form.field(Amount, { initial: "", normalize: (input) => input.trim() }),
     legs: Form.list(Leg),
   },
 }) {
-  readonly state = Form.state(this, {
-    type: { initial: "limit" },
+  readonly rules = Form.rules(this, {
     price: {
-      initial: String(Source.peek(this.dependencies.$last)),
       $isIncluded: Computed.make(this.realm, (read) => read(this.fields.type.$value) === "limit"),
     },
     amount: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) => {
         // $output reads undefined until the part decodes: an entry handles it.
         const amount = read(this.fields.amount.$output);
@@ -66,15 +57,16 @@ class Ticket extends Form.Class({
         return amount !== undefined && amount * price > 1000 ? ["too_large"] : [];
       }),
     },
-    legs: { initial: [] },
   });
 }
 
-const ticket = Ticket.make(realm, { $last });
+// price declares no start: make gives it, read from the dependencies.
+const ticket = Ticket.make(realm, { price: String(Source.peek($last)) }, { $last });
 
 expectType<Equal<typeof ticket.fields.type.$value, Computed<"limit" | "market">>>();
 expectType<Equal<typeof ticket.fields.amount.$output, Computed<number | undefined>>>();
-expectType<Equal<typeof ticket.state.amount.$issues, Computed<Issues> | undefined>>();
+// The member is the entries as given: each rule keeps the type its entry answers.
+expectType<Equal<typeof ticket.rules.amount.$issues, Computed<string[]>>>();
 // `ReturnType` would read the last overload of `submit`, the one with a run.
 const ticketSubmit = ticket.submit();
 expectType<
@@ -98,36 +90,39 @@ ticket.fields.legs.add({ side: "short", size: "1" });
 // @ts-expect-error a group's change takes inputs, not decoded values
 ticket.change({ amount: 5 });
 // @ts-expect-error make takes the dependencies the class declares
-Ticket.make(realm);
+Ticket.make(realm, { price: "1" });
+// @ts-expect-error price declares no start: make gives it
+Ticket.make(realm, {}, { $last });
 // @ts-expect-error the old boolean names are gone
 void ticket.$valid;
+// @ts-expect-error the old member is gone
+void ticket.state;
 
 class Plain extends Form.Class({
   name: "plain",
-  fields: { name: Form.field(Schema.String), tags: Form.list(Form.field(Schema.String)) },
-}) {
-  readonly state = Form.state(this, { name: { initial: "" }, tags: { initial: [] } });
-}
+  fields: {
+    name: Form.field(Schema.String, { initial: "" }),
+    tags: Form.list(Form.field(Schema.String)),
+  },
+}) {}
 const plain = Plain.make(realm);
 // @ts-expect-error a form with no dependencies takes none
-Plain.make(realm, {});
-// A list of fields takes the item's input: it has no state of its own to start from.
+Plain.make(realm, {}, {});
+// A list of fields whose item declares no start takes the item's input.
 plain.fields.tags.add("new");
-// @ts-expect-error add on a list of fields takes the field's input
+// @ts-expect-error add on a list of fields with no start takes the field's input
 plain.fields.tags.add();
 
 class Mapped extends Form.Class({
   name: "mapped",
-  fields: { from: Form.field(Amount), to: Form.field(Amount) },
+  fields: { from: Form.field(Amount, { initial: "1" }), to: Form.field(Amount, { initial: "2" }) },
   schema: (struct) =>
     struct.check(
       Schema.makeFilter(({ from, to }) =>
         to > from ? undefined : { path: ["to"], issue: "order" },
       ),
     ),
-}) {
-  readonly state = Form.state(this, { from: { initial: "1" }, to: { initial: "2" } });
-}
+}) {}
 const mappedSubmit = Mapped.make(realm).submit();
 expectType<
   Equal<
@@ -139,7 +134,7 @@ expectType<
   >
 >();
 
-// A group names the dependencies its state reads; a form that does not give
+// A group names the dependencies its rules read; a form that does not give
 // them does not compile, at any depth.
 interface Catalog {
   readonly has: (sku: string) => boolean;
@@ -147,11 +142,10 @@ interface Catalog {
 const Line = Form.group(
   {
     dependencies: Form.dependencies<{ readonly catalog: Catalog }>(),
-    fields: { sku: Form.field(Schema.String) },
+    fields: { sku: Form.field(Schema.String, { initial: "" }) },
   },
   (group) => ({
     sku: {
-      initial: "",
       $issues: Computed.make(group.realm, (read) => {
         const sku = read(group.fields.sku.$output);
         return sku === undefined || group.dependencies.catalog.has(sku) ? [] : ["sku_unknown"];
@@ -164,7 +158,7 @@ const Wrap = Form.group(
     dependencies: Form.dependencies<{ readonly catalog: Catalog }>(),
     fields: { line: Line },
   },
-  () => ({ line: {} }),
+  () => ({}),
 );
 Form.Class({
   name: "fits",
@@ -195,14 +189,13 @@ class SignUp extends Form.Class({
   name: "sign-up",
   dependencies: Form.dependencies<Accounts>(),
   fields: {
-    email: Form.field(Schema.String),
-    password: Form.field(Schema.String),
-    confirm: Form.field(Schema.String),
+    email: Form.field(Schema.String, { initial: "" }),
+    password: Form.field(Schema.String, { initial: "" }),
+    confirm: Form.field(Schema.String, { initial: "" }),
   },
 }) {
-  readonly state = Form.state(this, {
+  readonly rules = Form.rules(this, {
     email: {
-      initial: "",
       $issues: Form.checkEffect(
         this.fields.email,
         (email) =>
@@ -210,9 +203,7 @@ class SignUp extends Form.Class({
         { debounce: "300 millis" },
       ),
     },
-    password: { initial: "" },
     confirm: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) =>
         read(this.fields.confirm.$value) === read(this.fields.password.$value) ? [] : ["mismatch"],
       ),
@@ -226,17 +217,11 @@ void SignUp;
 class Patch extends Form.Class({
   name: "patch",
   fields: {
-    name: Form.field(Schema.String),
-    size: Form.group({ fields: { width: Form.field(Amount) } }),
+    name: Form.field(Schema.String, { initial: "" }),
+    size: Form.group({ fields: { width: Form.field(Amount, { initial: "1" }) } }),
     tags: Form.list(Form.field(Schema.String)),
   },
-}) {
-  readonly state = Form.state(this, {
-    name: { initial: "" },
-    size: { fields: { width: { initial: "1" } } },
-    tags: { initial: [] },
-  });
-}
+}) {}
 expectType<
   Equal<
     typeof Patch.prototype.$dirtyDecoded,
@@ -263,28 +248,22 @@ if (found?.kind === "field") {
   expectType<Equal<typeof found.$value, Computed<unknown>>>();
 }
 
-// `initial` is an input: a number field's start is its text.
+// A start is an input: a number field's start is its text.
+Form.field(Form.NumberInput, {
+  // @ts-expect-error: 3 is the decoded value; the declared start is the input.
+  initial: 3,
+});
 class Start extends Form.Class({
   name: "start",
   fields: { quantity: Form.field(Form.NumberInput) },
-}) {
-  readonly state = Form.state(this, {
-    // @ts-expect-error: 3 is the decoded value; `fields.quantity.encode(3)` gives the input.
-    quantity: { initial: 3 },
-  });
-}
-class Encoded extends Form.Class({
-  name: "encoded",
-  fields: { quantity: Form.field(Form.NumberInput) },
-}) {
-  readonly state = Form.state(this, {
-    quantity: { initial: this.fields.quantity.encode(3) },
-  });
-}
-void Start;
-void Encoded;
+}) {}
+// @ts-expect-error: 3 is the decoded value; `Schema.encodeSync(Form.NumberInput)(3)` gives the input.
+Start.make(realm, { quantity: 3 });
+const encoded = Start.make(realm, { quantity: Schema.encodeSync(Form.NumberInput)(3) });
+// A field's encode gives the input another form starts from.
+Start.make(realm, { quantity: encoded.fields.quantity.encode(3) });
 
-// A derived baseline, and a group its holder states, two levels deep.
+// A derived baseline, and a group its holder rules, two levels deep.
 interface Saved {
   readonly customer: string;
   readonly country: "" | "DE" | "US";
@@ -307,30 +286,27 @@ class Invoice extends Form.Class({
       optional: true,
       fields: {
         country: Form.field(Country),
-        postalCode: Form.field(Schema.String),
-        express: Form.group({ fields: { enabled: Form.field(Schema.Boolean) } }),
+        postalCode: Form.field(Schema.String, { initial: "" }),
+        express: Form.group({
+          fields: { enabled: Form.field(Schema.Boolean, { initial: false }) },
+        }),
       },
     }),
     first: Line,
     lines: Form.list(Line, { key: (line) => line.sku }),
   },
 }) {
-  /** The saved record, read once: the baseline does not follow it. */
-  private readonly saved = Source.peek(this.dependencies.$saved);
   readonly $needsDelivery = Computed.make(
     this.realm,
     (read) => read(this.fields.lines.$value).length > 0,
   );
 
-  readonly state = Form.state(this, {
-    customer: { initial: this.saved.customer },
+  readonly rules = Form.rules(this, {
     reference: { $initial: this.dependencies.$suggested },
     delivery: {
       $isIncluded: this.$needsDelivery,
       fields: {
-        country: { initial: this.saved.country },
         postalCode: {
-          initial: "",
           $issues: Computed.make(this.realm, (read) =>
             read(this.fields.delivery.fields.country.$output) === "DE" &&
             read(this.fields.delivery.fields.postalCode.$value).length !== 5
@@ -338,11 +314,10 @@ class Invoice extends Form.Class({
               : [],
           ),
         },
-        express: { fields: { enabled: { initial: false } } },
       },
     },
-    first: { initial: { sku: "A" }, $isDisabled: this.dependencies.$isLocked },
-    lines: { initial: [], $isDisabled: this.dependencies.$isLocked },
+    first: { $isDisabled: this.dependencies.$isLocked },
+    lines: { $isDisabled: this.dependencies.$isLocked },
   });
 }
 declare const invoiceDependencies: {
@@ -351,7 +326,18 @@ declare const invoiceDependencies: {
   readonly $saved: Computed<Saved>;
   readonly $suggested: Computed<string>;
 };
-const invoice = Invoice.make(realm, invoiceDependencies);
+// The saved record, read once: the baseline does not follow it.
+const saved = Source.peek(invoiceDependencies.$saved);
+const invoiceStart = {
+  customer: saved.customer,
+  delivery: { country: saved.country },
+  first: { sku: "A" },
+};
+const invoice = Invoice.make(realm, invoiceStart, invoiceDependencies);
+// @ts-expect-error reference's rules give $initial: make takes no start for it
+Invoice.make(realm, { ...invoiceStart, reference: "R" }, invoiceDependencies);
+// @ts-expect-error country declares no start: the holder's make record gives it
+Invoice.make(realm, { ...invoiceStart, delivery: {} }, invoiceDependencies);
 void invoice.submit((output) => {
   const country: "" | "DE" | "US" | undefined = output.delivery?.country;
   const express: boolean | undefined = output.delivery?.express.enabled;
@@ -366,57 +352,69 @@ void invoice.submit((output) => {
 // Deliberate mistakes, from the types-only stub. Each line below must fail.
 const Count = Schema.NumberFromString;
 const Direction = Schema.Literals(["long", "short"]);
-const Stated = Form.group({ fields: { c: Form.field(Schema.String) } }, () => ({
-  c: { initial: "" },
-}));
+const yes = Computed.make(realm, () => true);
+const one = Computed.make(realm, () => "1");
+const Ruled = Form.group({ fields: { c: Form.field(Schema.String, { initial: "" }) } }, () => ({}));
+// A group its holder rules, with a part that must have rules and a field with no start.
 const Section = Form.group({
-  fields: { d: Form.field(Schema.String), e: Form.field(Count) },
+  fields: {
+    d: Form.field(Schema.String, { initial: "" }),
+    e: Form.field(Count, { initial: "", optional: true }),
+    f: Form.field(Schema.String),
+  },
 });
 const M = {
   name: "m",
   fields: {
-    a: Form.field(Count),
-    b: Form.field(Count, { optional: true }),
-    side: Form.field(Direction),
-    g: Stated,
+    a: Form.field(Count, { initial: "" }),
+    b: Form.field(Count, { initial: "", optional: true }),
+    n: Form.field(Count),
+    side: Form.field(Direction, { initial: "long" }),
+    g: Ruled,
     s: Section,
-    l: Form.list(Stated),
+    l: Form.list(Ruled),
   },
 } as const;
-const yes = Computed.make(realm, () => true);
-const one = Computed.make(realm, () => "1");
 const good = {
-  a: { initial: "" },
-  b: { initial: "", $isIncluded: yes },
-  side: { initial: "long" },
-  g: {},
-  s: { fields: { d: { initial: "" }, e: { initial: "" } } },
-  l: { initial: [] },
+  b: { $isIncluded: yes },
+  s: { fields: { e: { $isIncluded: yes } } },
 } as const;
+const start = { n: "", s: { f: "" } } as const;
 
-// @ts-expect-error M1 a form class with no `state` member
-export class NoState extends Form.Class(M) {}
-// @ts-expect-error M2 the member under another name
+export class NoRules extends Form.Class(M) {}
+// @ts-expect-error M1 a form with an optional part and no `rules` member
+NoRules.make(realm, start);
 export class Misnamed extends Form.Class(M) {
-  readonly stat = Form.state(this, good);
+  readonly rule = Form.rules(this, good);
 }
+// @ts-expect-error M2 the member under another name
+Misnamed.make(realm, start);
 // @ts-expect-error M3 `new` on the answer of Form.Class itself
 const direct = new (Form.Class(M))(realm);
-// @ts-expect-error M4 `initial` in the declaration
-const m4 = Form.field(Count, { initial: "1" });
-// @ts-expect-error M5 a list of a group that carries no state
-const m5 = Form.list(Section);
+const m4 = Form.group({
+  fields: { c: Form.field(Schema.String) },
+  // @ts-expect-error M4 `initial` in a group's declaration: its fields declare their own
+  initial: { c: "" },
+});
+const m5 = Form.list(
+  // @ts-expect-error M5 a list of a group whose part must have rules, with no rules function
+  Section,
+);
 const m6 = Form.group(
   { fields: { c: Form.field(Schema.String), d: Form.field(Schema.String) } },
-  // @ts-expect-error M6 a group's state function that leaves a part out
-  () => ({ c: { initial: "" } }),
+  // @ts-expect-error M6 a group's rules function that gives one field with no start no $initial
+  () => ({ c: { $initial: one } }),
 );
-// @ts-expect-error M7 a group's state function that gives a field no start
+// @ts-expect-error M7 a group's rules function that gives a field no start
 const m7 = Form.group({ fields: { c: Form.field(Schema.String) } }, () => ({ c: {} }));
 // @ts-expect-error M8 a declared normalize of the wrong type: the input is a string
 const m8 = Form.field(Count, { normalize: (input: number) => input });
 // @ts-expect-error M9 make with no dependencies on a form that declares them
-const m9 = Invoice.make(realm);
+const m9 = Invoice.make(realm, invoiceStart);
+// @ts-expect-error M12 a declared `initial` of the wrong type: the input is a string
+const m12 = Form.field(Count, { initial: 1 });
+// @ts-expect-error M13 a declared `initial` outside the input's literals
+const m13 = Form.field(Direction, { initial: "up" });
 void direct;
 void m4;
 void m5;
@@ -424,73 +422,75 @@ void m6;
 void m7;
 void m8;
 void m9;
+void m12;
+void m13;
+
+export class Follows extends Form.Class(M) {
+  readonly rules = Form.rules(this, { ...good, n: { $initial: one } });
+}
+Follows.make(realm, { s: { f: "" } });
+// @ts-expect-error M35 a start for a field whose rules give $initial
+Follows.make(realm, { n: "", s: { f: "" } });
 
 export class Mistakes extends Form.Class(M) {
-  readonly state = Form.state(this, good);
-  // @ts-expect-error M10 a field with no `initial` and no `$initial`
-  readonly s10 = Form.state(this, { ...good, a: {} });
-  // @ts-expect-error M11 a field with both
-  readonly s11 = Form.state(this, { ...good, a: { initial: "", $initial: one } });
-  // @ts-expect-error M12 `initial` of the wrong type: the input is a string
-  readonly s12 = Form.state(this, { ...good, a: { initial: 1 } });
-  // @ts-expect-error M13 `initial` outside the input's literals
-  readonly s13 = Form.state(this, { ...good, side: { initial: "up" } });
+  readonly rules = Form.rules(this, good);
+  // @ts-expect-error M11 `initial` in rules: a start is declared or given to make
+  readonly s11 = Form.rules(this, { ...good, a: { initial: "" } });
   // @ts-expect-error M14 `$initial` of the wrong type
-  readonly s14 = Form.state(this, { ...good, a: { $initial: yes } });
+  readonly s14 = Form.rules(this, { ...good, a: { $initial: yes } });
   // @ts-expect-error M15 a function where a computed value goes
-  readonly s15 = Form.state(this, { ...good, a: { $initial: (read: Read) => read(one) } });
-  // @ts-expect-error M16 a part with no entry
-  readonly s16 = Form.state(this, {
-    a: { initial: "" },
-    b: { initial: "", $isIncluded: yes },
-    side: { initial: "long" },
-    g: {},
-    s: good.s,
-  });
+  readonly s15 = Form.rules(this, { ...good, a: { $initial: (read: Read) => read(one) } });
+  // @ts-expect-error M16 a part that must have rules with no entry
+  readonly s16 = Form.rules(this, { b: good.b });
   // @ts-expect-error M17 an entry for a part the form does not declare
-  readonly s17 = Form.state(this, { ...good, nope: { initial: "" } });
+  readonly s17 = Form.rules(this, { ...good, nope: {} });
   // @ts-expect-error M18 an optional part with no $isIncluded
-  readonly s18 = Form.state(this, { ...good, b: { initial: "" } });
+  readonly s18 = Form.rules(this, { ...good, b: {} });
   // @ts-expect-error M19 $isIncluded on a part that is not optional
-  readonly s19 = Form.state(this, { ...good, a: { initial: "", $isIncluded: yes } });
+  readonly s19 = Form.rules(this, { ...good, a: { $isIncluded: yes } });
   // @ts-expect-error M20 a misspelled key
-  readonly s20 = Form.state(this, { ...good, a: { initial: "", $isDisbled: yes } });
-  readonly s21 = Form.state(this, {
+  readonly s20 = Form.rules(this, { ...good, a: { $isDisbled: yes } });
+  readonly s21 = Form.rules(this, {
     ...good,
     // @ts-expect-error M21 $issues that answers one issue, not an array
-    a: { initial: "", $issues: Computed.make(this.realm, () => "x") },
+    a: { $issues: Computed.make(this.realm, () => "x") },
   });
-  // @ts-expect-error M22 a group its holder states, with no `fields`
-  readonly s22 = Form.state(this, { ...good, s: {} });
-  // @ts-expect-error M23 a nested part with no entry
-  readonly s23 = Form.state(this, { ...good, s: { fields: { d: { initial: "" } } } });
-  // @ts-expect-error M24 a nested field with no start
-  readonly s24 = Form.state(this, { ...good, s: { fields: { d: { initial: "" }, e: {} } } });
-  // @ts-expect-error M25 `initial` on a group its holder states: each field states its own
-  readonly s25 = Form.state(this, { ...good, s: { initial: { d: "" }, fields: good.s.fields } });
-  // @ts-expect-error M26 `fields` on a group that states itself
-  readonly s26 = Form.state(this, { ...good, g: { fields: { c: { initial: "" } } } });
-  // @ts-expect-error M27 a group's `initial` naming a part it does not hold
-  readonly s27 = Form.state(this, { ...good, g: { initial: { nope: "" } } });
+  // @ts-expect-error M22 a group its holder rules, with a part that must have rules, and no `fields`
+  readonly s22 = Form.rules(this, { ...good, s: {} });
+  // @ts-expect-error M23 a nested part that must have rules with no entry
+  readonly s23 = Form.rules(this, { ...good, s: { fields: {} } });
+  // @ts-expect-error M25 `initial` on a group its holder rules: each field declares its own
+  readonly s25 = Form.rules(this, { ...good, s: { initial: { d: "" }, fields: good.s.fields } });
+  // @ts-expect-error M26 `fields` on a group with its own rules
+  readonly s26 = Form.rules(this, { ...good, g: { fields: { c: {} } } });
   // @ts-expect-error M28 `$initial` on a group
-  readonly s28 = Form.state(this, { ...good, g: { $initial: yes } });
-  // @ts-expect-error M29 a list with no `initial`
-  readonly s29 = Form.state(this, { ...good, l: {} });
-  // @ts-expect-error M30 a list's `initial` of the wrong item type
-  readonly s30 = Form.state(this, { ...good, l: { initial: [{ c: 1 }] } });
-  readonly s31 = Form.state(this, {
+  readonly s28 = Form.rules(this, { ...good, g: { $initial: yes } });
+  // @ts-expect-error M29 `initial` in a list's rules: the list declares it, or make gives it
+  readonly s29 = Form.rules(this, { ...good, l: { initial: [] } });
+  readonly s31 = Form.rules(this, {
     ...good,
     // @ts-expect-error M31 normalize on a group
     g: { normalize: (_read: Read, input: unknown) => input },
   });
   // @ts-expect-error M32 a member handed over above its declaration
-  readonly s32 = Form.state(this, { ...good, a: { initial: "", $isDisabled: this.$below } });
+  readonly s32 = Form.rules(this, { ...good, a: { $isDisabled: this.$below } });
   readonly $below = Computed.make(this.realm, () => true);
   // @ts-expect-error M33 the old wrapper
-  readonly s33 = Form.state(this, { initial: () => ({}), fields: good });
+  readonly s33 = Form.rules(this, { initial: () => ({}), fields: good });
+  // @ts-expect-error M34 the old member's call is gone
+  readonly state = Form.state(this, good);
   // @ts-expect-error the old per-rule constructor is gone
   readonly check = Form.check;
 }
+Mistakes.make(realm, start);
+// @ts-expect-error M10 a field with no declared start, no `$initial`, and no start in make
+Mistakes.make(realm, { s: { f: "" } });
+// @ts-expect-error M24 a nested field with no declared start and no start in make
+Mistakes.make(realm, { n: "", s: {} });
+// @ts-expect-error M27 a group's start naming a part it does not hold
+Mistakes.make(realm, { ...start, g: { nope: "" } });
+// @ts-expect-error M30 a list's start of the wrong item type
+Mistakes.make(realm, { ...start, l: [{ c: 1 }] });
 
 // @ts-expect-error the old second argument of Form.Class is gone
 Form.Class({ name: "rules", fields: { a: Form.field(Count) } }, { disabled: {} });

@@ -2,7 +2,14 @@
 
 import type { Computed, Realm } from "@frondruntime/sorus";
 import type { Effect } from "effect";
-import type { Declaration, DirtyRecord, PartsOf, ValueOf } from "./declare.ts";
+import type {
+  Declaration,
+  DirtyRecord,
+  ItemStartOf,
+  PartsOf,
+  RequiredStarts,
+  ValueOf,
+} from "./declare.ts";
 import type { Decoded } from "./decoding.ts";
 import type { BareCode, FormInvalidError, Issue, PathIssue, PathKey } from "./issues.ts";
 
@@ -185,9 +192,10 @@ export interface List<I extends Declaration, Output>
   /** Writes the whole array: matched items are changed, the rest added or removed. */
   change(value: ReadonlyArray<ValueOf<I>>): void;
   /**
-   * Appends an item and returns its key. A group's item starts where its
-   * state function starts it, and `initial` replaces any of its parts; a
-   * field's item takes `initial`, required.
+   * Appends an item and returns its key. An item starts where its
+   * declaration starts it, and `initial` replaces any of its parts; it is
+   * required for a field that declares no start, and for a group with a
+   * field that declares none.
    */
   add(...initial: ItemStart<I>): number;
   /** Inserts an item at `index`, from 0 to the length, and returns its key. */
@@ -200,10 +208,32 @@ export interface List<I extends Declaration, Output>
   swap(first: number, second: number): void;
 }
 
-/** What `add` and `insert` take: a field's input, required; a group's record, optional. */
+/**
+ * What `add` and `insert` take: a field's input, required when it declares
+ * no start; a group's record, required when a field it holds declares none.
+ */
 export type ItemStart<I> = I extends { readonly kind: "field" }
-  ? [initial: ValueOf<I>]
-  : [initial?: ValueOf<I>];
+  ? [HasDeclaredStart<I>] extends [true]
+    ? [initial?: ItemStartOf<I>]
+    : [initial: ItemStartOf<I>]
+  : I extends { readonly kind: "group"; readonly fields: infer F }
+    ? [OwnsRulesOf<I>] extends [true]
+      ? [initial?: ItemStartOf<I>]
+      : [RequiredStarts<F>] extends [never]
+        ? [initial?: ItemStartOf<I>]
+        : [initial: ItemStartOf<I>]
+    : [initial?: ItemStartOf<I>];
+
+type HasDeclaredStart<I> = I extends { readonly "~default"?: infer X }
+  ? [X] extends [true]
+    ? true
+    : false
+  : false;
+type OwnsRulesOf<I> = I extends { readonly "~ruled"?: infer X }
+  ? [X] extends [true]
+    ? true
+    : false
+  : false;
 
 /** The part a list's item declaration makes. */
 export type ItemPart<I> = import("./declare.ts").PartOf<I>;

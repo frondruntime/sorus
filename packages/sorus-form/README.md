@@ -1,15 +1,20 @@
 # @frondruntime/sorus-form
 
-Forms on Sorus, a glitch-free reactive state library for applications, and
-Effect Schema. It emphasizes:
+Forms on Sorus, a glitch-free reactive state library for applications,
+built on Effect: a part's schema is an Effect Schema, a check that reaches
+a server is an Effect, and a submit is one. It emphasizes:
 
 - **The schema is the validation.** Fields, groups, and lists are declared
   with schemas whose encoded side is the input, so one declaration checks
   and decodes.
-- **A form states every part in one place.** The class body's one
-  `readonly state = Form.state(this, { ... })` holds an entry per part:
-  where it starts, and what it reads from state, as computed values.
-  A part left out does not compile.
+- **A start is checked where the form is made.** A field declares its
+  start, `Form.field(schema, { initial })`; a field without one gets its
+  start from `Class.make(realm, start, dependencies)`, the only way to make
+  a form, and a missing or wrong start does not compile.
+- **Rules are computed values in the class body.** One
+  `readonly rules = Form.rules(this, { ... })`, keyed by part, says what a
+  part reads from state, written with `this`; a form that needs none has
+  none.
 - **A form is plain state.** Boxes hold what the user did and computed
   values everything derived from it, so every member is read with `read`
   and rerenders only what changed.
@@ -40,7 +45,7 @@ manager finds no release.
 
 | Export | Does |
 | --- | --- |
-| `Form` | Declares fields, groups, and lists (`Form.Class`), states each part (`Form.state`, `Form.checkEffect`), makes a form in a realm, binds a field to an input (`Form.bind`), ends a form (`Form.dispose`, `Form.status`), and decodes number and date inputs (`Form.NumberInput`, `Form.DateInput`). |
+| `Form` | Declares fields, groups, and lists (`Form.Class`), gives parts their rules (`Form.rules`, `Form.checkEffect`), makes a form in a realm (`make`), binds a field to an input (`Form.bind`), ends a form (`Form.dispose`, `Form.status`), and decodes number and date inputs (`Form.NumberInput`, `Form.DateInput`). |
 | `FormInvalidError` | What `submit()` fails with when the form does not decode. |
 | `FormSubmittingError` | What a submit fails with while another `submit(run)` holds the form. |
 
@@ -56,32 +61,47 @@ React hooks are in `@frondruntime/sorus-form-react`.
 The rule for an agent writing code on this package, rule 13 of
 `@frondruntime/sorus`'s `AGENTS.md`, where the rest are.
 
-- **A form is a `Form.Class`, from `@frondruntime/sorus-form`, with one
-  `readonly state = Form.state(this, { ... })` in its body.** Declare
-  fields with `Form.field(schema)`, where the schema's encoded side is the
-  input and each check carries an `{ issue }` code; nest
-  `Form.group({ dependencies, fields })` and `Form.list(item)`. The state
-  holds one entry per part, no more and no fewer: a field's `initial` (an
-  input, written once) or `$initial` (a computed value the baseline follows
-  until the user changes the field), and any of `$issues`, `$isDisabled`,
-  and `$isIncluded` (an optional part's only) as computed values. A list's
-  entry holds `initial`; a group stated by its holder holds `fields`, and a
-  group that states itself takes `(group) => ({ ... })`. Read across parts
-  in those computed values, through `$output`, never in a schema filter; a
-  check that reaches a server is `Form.checkEffect(field, run)`, placed as
-  that field's `$issues`. A registered code in a computed value's array
-  keeps its type with `as const`. A number or a date typed into a box is
-  `Form.NumberInput` or `Form.DateInput`. In React, render with
-  `useField(field)` from `@frondruntime/sorus-form-react`, and show
-  `$error`, not `$issue`. Submit with `form.submit(run)`, or
-  `useSubmit(form, run)` in React: it fails with `FormInvalidError` after
-  showing and focusing the issues, holds `$isSubmitting` until `run` ends,
-  and refuses a second submit. A server's refusal goes back through
-  `form.reject(issues)` inside `run`, which ends the submit `Invalid`;
-  read how the last submit ended from `form.$submitOutcome`, never from a
-  box of the application's. Start a form from a saved record by reading it
-  once in the body (`Source.peek` or `Realm.untracked`) into each entry's
-  `initial`; take a refetched one with
-  `form.reset(form.encode(saved), { keepDirty: true })`. A `$initial`
-  field takes nothing from it: its computed value reads the record. Send
-  `$dirtyDecoded` as a patch.
+- **A form is a `Form.Class`, from `@frondruntime/sorus-form`, made by
+  `Class.make(realm, start, dependencies)`.**
+  - Declare fields with `Form.field(schema, { initial })`, where the
+    schema's encoded side is the input and each check carries an
+    `{ issue }` code; nest `Form.group({ dependencies, fields })` and
+    `Form.list(item, { initial })`. An issue is stored as
+    `{ code, params }`, never as text: the renderer turns a code into
+    text.
+  - `make`, never `new`: `start` is keyed by part and holds every field
+    declared without `initial`; a missing or wrong start does not compile.
+  - Rules go in one `readonly rules = Form.rules(this, { ... })`, keyed
+    by part, each entry partial: computed values written with `this` for
+    `$issues`, `$isDisabled`, `$initial` (a start that follows state, so
+    `make` takes none for it), and `$isIncluded`, which an `optional: true`
+    part must have; and a field's `normalize`. A group ruled by its holder
+    takes `fields`; a group with its own rules takes
+    `(group) => ({ ... })`, which gives `$initial` to its fields without
+    `initial`. A form whose parts need no rules has no `rules`.
+  - Read across parts in those computed values, through `$output`, never
+    in a schema filter; a check that reaches a server is
+    `Form.checkEffect(field, run)`, placed as that field's `$issues`. A
+    registered code in a computed value's array keeps its type with
+    `as const`. A number or a date typed into a box is `Form.NumberInput`
+    or `Form.DateInput`: Effect's string-to-number schemas alone accept
+    an empty box.
+  - Submit with an Effect method of the class that calls
+    `this.submit(run)`, or `useSubmit(form, run)` in React: it fails with
+    `FormInvalidError` after showing and focusing the issues, holds
+    `$isSubmitting` until `run` ends, and refuses a second submit with
+    `FormSubmittingError`. A server's refusal goes back through
+    `form.reject(issues)` inside `run`, which ends the submit `Invalid`;
+    read how the last submit ended from `form.$submitOutcome`, never from
+    a box of the application's.
+  - A saved record's inputs go to `make`, from a static method when
+    computed from the dependencies. Take a refetched record with
+    `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
+    field reads it itself. Send `$dirtyDecoded` as a patch.
+  - In React, make the form with `useForm(Class, start, dependencies)`
+    under a `RealmProvider`, or take it as a prop; render each input
+    with `useField(field)`; read a flag with `useValue(part.$isBusy)` or
+    several with `usePartState(part)`; show `$error`, not `$issue`. Never
+    read `Form.bind` through `useSelect`, never keep a submitting flag or
+    a last-submit status in `useState`, and never dispose a form
+    `useForm` made.

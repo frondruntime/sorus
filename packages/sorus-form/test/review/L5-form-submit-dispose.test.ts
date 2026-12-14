@@ -14,13 +14,9 @@ test("disposing a realm settles a submission waiting for validation", async () =
   class Example extends Form.Class({
     name: "example",
     fields: {
-      value: Form.field(waitingForValidation),
+      value: Form.field(waitingForValidation, { initial: "value" }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      value: { initial: "value" },
-    });
-  }
+  }) {}
   const form = Example.make(realm);
   const submission = Effect.runFork(form.submit());
   try {

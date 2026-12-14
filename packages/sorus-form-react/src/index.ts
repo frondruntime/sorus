@@ -3,9 +3,10 @@
  * is the `$` members on a part, read with `useValue` from
  * `@frondruntime/sorus-react`, and this package adds only what needs React:
  *
- * - `useForm(Class, dependencies?)` makes a form for the component's lifetime,
- *   makes a new one when the dependencies change, and disposes each on
- *   unmount, StrictMode included.
+ * - `useForm(Class, start, dependencies)` makes a form through `Class.make`
+ *   for the component's lifetime, makes a new one when the class, the start,
+ *   or the dependencies change, and disposes each on unmount, StrictMode
+ *   included.
  * - `FormProvider` and `useFormContext(Class)` hand a form down the tree.
  * - `useField(field)` reads the props an input needs, `Form.bind`'s answer.
  * - `usePartState(part)` reads a part's flags as one plain snapshot.
@@ -18,9 +19,13 @@
 import { Computed, Realm, SorusUsageError } from "@frondruntime/sorus";
 import {
   type Binding,
+  type Door,
   type Field,
+  type Followed,
   Form,
   type FormInstance,
+  type HasRules,
+  type MakeArguments,
   type Part,
 } from "@frondruntime/sorus-form";
 import { useRealm, useValue } from "@frondruntime/sorus-react";
@@ -47,6 +52,23 @@ const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown
   value !== null &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
+/** The same start: `Object.is`, or plain objects and arrays whose entries are the same start. */
+const sameStart = (previous: unknown, next: unknown): boolean => {
+  if (Object.is(previous, next)) return true;
+  if (Array.isArray(previous) && Array.isArray(next)) {
+    return (
+      previous.length === next.length &&
+      previous.every((before, index) => sameStart(before, next[index]))
+    );
+  }
+  if (!isPlainObject(previous) || !isPlainObject(next)) return false;
+  const keys = Object.keys(previous);
+  return (
+    keys.length === Object.keys(next).length &&
+    keys.every((key) => Object.hasOwn(next, key) && sameStart(previous[key], next[key]))
+  );
+};
+
 /** Each argument `Object.is` the old one, or a plain object with the same keys and values. */
 const sameDependencies = (
   previous: ReadonlyArray<unknown>,
@@ -67,51 +89,92 @@ const sameDependencies = (
 /** Mounts of each form `useForm` made, so a StrictMode remount keeps it. */
 const mounts = new WeakMap<AnyForm, number>();
 
+type FieldsOf<Self> = Self extends {
+  readonly "~form"?: FormInstance<infer F, infer _D, infer _Output, infer _Dirty>;
+}
+  ? F
+  : never;
+type DependenciesOf<Self> = Self extends {
+  readonly "~form"?: FormInstance<infer _F, infer D, infer _Output, infer _Dirty>;
+}
+  ? D
+  : never;
+
+/** A class `Form.Class` answers, or a subclass of one, as `useForm` takes it. */
+type MadeClass<Self> = (new (
+  door: Door,
+  realm: Realm,
+  start: unknown,
+  dependencies: DependenciesOf<Self>,
+) => Self) &
+  HasRules<FieldsOf<Self>, Self>;
+
+interface Made {
+  readonly form: AnyForm;
+  readonly Class: unknown;
+  readonly rest: ReadonlyArray<unknown>;
+}
+
 /**
- * Makes a form of `Class` in the realm the nearest `RealmProvider` gives,
- * once per mounted component, and disposes it (`Form.dispose`) when the
- * component unmounts. StrictMode's unmount and remount of an effect keeps the
- * form: the dispose waits a microtask, and a remount in it cancels it.
+ * Makes a form of `Class` with `Class.make(realm, start, dependencies)`, in
+ * the realm the nearest `RealmProvider` gives, once per mounted component,
+ * and disposes it (`Form.dispose`) when the component unmounts. It takes
+ * what `make` takes after the realm, and the compiler checks it as it checks
+ * `make`. StrictMode's unmount and remount of an effect keeps the form: the
+ * dispose waits a microtask, and a remount in it cancels it.
  *
- * A render whose `Class` or `dependencies` differ from the form's makes a
- * new form with them and disposes the old one, so the form never reads stale
- * dependencies; what the user typed into the old form is gone. Two
- * dependencies are the same when each argument is `Object.is` the old one
- * or, for a plain object such as `{ product, api }`, when it has the same
- * keys and each value is `Object.is` the old one: an object literal written
- * in the render keeps the form. The realm is the first render's.
+ * A render whose `Class`, start, or dependencies differ from the form's
+ * makes a new form with them and disposes the old one, so the form never
+ * reads stale dependencies; what the user typed into the old form is gone.
+ * Two starts are the same when they are `Object.is`, or plain objects and
+ * arrays whose entries are the same start, so a start literal written in
+ * the render keeps the form. Two dependencies are the same when each is
+ * `Object.is` the old one or, for a plain object such as `{ product, api }`,
+ * when it has the same keys and each value is `Object.is` the old one. The
+ * realm is the first render's.
+ *
+ * A start is read once, when the form is made: a start that follows the
+ * dependencies is a `$initial` rule, which the form reads live.
  *
  * `<Activity mode="hidden">` removes effects and keeps state, so hiding
  * disposes the form; showing again makes a new one, with that render's
- * realm and `dependencies`, and the input typed before the hide is gone. A
- * form that must outlive a hide is made above the `Activity` and handed
- * down with `FormProvider`.
+ * realm, start, and dependencies, and the input typed before the hide is
+ * gone. A form that must outlive a hide is made above the `Activity` and
+ * handed down with `FormProvider`.
  */
-export function useForm<Self extends AnyForm, Dependencies extends ReadonlyArray<unknown>>(
-  Class: new (realm: Realm, ...dependencies: Dependencies) => Self,
-  ...dependencies: Dependencies
+export function useForm<Self extends AnyForm>(
+  Class: MadeClass<Self>,
+  ...rest: MakeArguments<FieldsOf<Self>, DependenciesOf<Self>, Followed<Self>>
 ): Self {
   const realm = useRealm();
-  const [made, setMade] = useState(() => ({
-    form: new Class(realm, ...dependencies),
+  const make = (): Made => ({
+    form: (Class as unknown as { make(realm: Realm, ...rest: ReadonlyArray<unknown>): Self }).make(
+      realm,
+      ...rest,
+    ),
     Class,
-    dependencies,
-  }));
+    rest,
+  });
+  const [made, setMade] = useState(make);
   let current = made;
-  if (made.Class !== Class || !sameDependencies(made.dependencies, dependencies)) {
+  if (
+    made.Class !== Class ||
+    !sameStart(made.rest[0], rest[0]) ||
+    !sameDependencies(made.rest.slice(1), rest.slice(1))
+  ) {
     // Replaced during the render, so this render already reads the new form;
     // the effect below disposes the old one when its mount ends.
-    current = { form: new Class(realm, ...dependencies), Class, dependencies };
+    current = make();
     setMade(current);
   }
-  const form = current.form;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a later render's realm and dependencies are read only to replace a disposed form.
+  const form = current.form as Self;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a later render's realm, start, and dependencies are read only to replace a disposed form.
   useEffect(() => {
     if (Form.status(form) === "disposed") {
       // Shown again after an Activity hide disposed it: a disposed form
       // ends every submit interrupted, so the component gets a new one.
       if (Realm.status(realm) === "open") {
-        setMade({ form: new Class(realm, ...dependencies), Class, dependencies });
+        setMade(make());
       }
       return;
     }

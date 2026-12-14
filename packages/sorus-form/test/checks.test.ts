@@ -30,11 +30,10 @@ const accounts = (milliseconds: number, taken: ReadonlySet<string>) => {
 class SignUp extends Form.Class({
   name: "sign-up",
   dependencies: Form.dependencies<{ readonly accounts: Accounts }>(),
-  fields: { email: Form.field(Required) },
+  fields: { email: Form.field(Required, { initial: "" }) },
 }) {
-  readonly state = Form.state(this, {
+  readonly rules = Form.rules(this, {
     email: {
-      initial: "",
       $issues: Form.checkEffect(
         this.fields.email,
         (email) =>
@@ -51,7 +50,7 @@ describe("a check that answers an Effect", () => {
   test("runs while observed, after its debounce, reads the dependencies, and counts in $isValidating", async () => {
     const realm = Realm.make();
     const { counts, service } = accounts(5, new Set(["ada@example.com"]));
-    const form = SignUp.make(realm, { accounts: service });
+    const form = SignUp.make(realm, {}, { accounts: service });
     const email = form.fields.email;
     email.change("ada@example.com");
     // Unobserved: nothing runs.
@@ -71,7 +70,7 @@ describe("a check that answers an Effect", () => {
   test("newer input interrupts the run for older input", async () => {
     const realm = Realm.make();
     const { counts, service } = accounts(20, new Set());
-    const form = SignUp.make(realm, { accounts: service });
+    const form = SignUp.make(realm, {}, { accounts: service });
     const email = form.fields.email;
     const stop = Source.observe(email.$issues);
     email.change("a@b");
@@ -91,11 +90,10 @@ describe("a check that answers an Effect", () => {
     class Slow extends Form.Class({
       name: "slow",
       dependencies: Form.dependencies<{ readonly accounts: Accounts }>(),
-      fields: { email: Form.field(Required) },
+      fields: { email: Form.field(Required, { initial: "ada@example.com" }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         email: {
-          initial: "ada@example.com",
           $issues: Form.checkEffect(
             this.fields.email,
             (email) =>
@@ -107,7 +105,7 @@ describe("a check that answers an Effect", () => {
         },
       });
     }
-    const form = Slow.make(realm, { accounts: service });
+    const form = Slow.make(realm, {}, { accounts: service });
     const exit = await Effect.runPromiseExit(form.submit());
     expect(exit._tag).toBe("Failure");
     expect(codes(peek(form.$issues))).toEqual(["taken"]);
@@ -118,11 +116,10 @@ describe("a check that answers an Effect", () => {
     const realm = Realm.make();
     class Instant extends Form.Class({
       name: "instant",
-      fields: { name: Form.field(Schema.String) },
+      fields: { name: Form.field(Schema.String, { initial: "" }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         name: {
-          initial: "",
           $issues: Form.checkEffect(this.fields.name, (name) =>
             Effect.succeed(name === "" ? ["required" as const] : []),
           ),
@@ -144,11 +141,10 @@ describe("a check that answers an Effect", () => {
     const realm = Realm.make({ onError: (error) => errors.push(error) });
     class Failing extends Form.Class({
       name: "failing",
-      fields: { name: Form.field(Schema.String) },
+      fields: { name: Form.field(Schema.String, { initial: "x" }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         name: {
-          initial: "x",
           $issues: Form.checkEffect(this.fields.name, () =>
             Effect.sleep(1).pipe(Effect.andThen(Effect.fail(new Error("offline")))),
           ),
@@ -166,7 +162,7 @@ describe("a check that answers an Effect", () => {
   test("Form.dispose interrupts a running check", async () => {
     const realm = Realm.make();
     const { counts, service } = accounts(20, new Set());
-    const form = SignUp.make(realm, { accounts: service });
+    const form = SignUp.make(realm, {}, { accounts: service });
     form.fields.email.change("a@b");
     const stop = Source.observe(form.$issues);
     await sleep(10);
@@ -189,14 +185,12 @@ describe("a group's rules read the form's dependencies", () => {
     {
       dependencies: Form.dependencies<{ readonly catalog: Catalog }>(),
       fields: {
-        sku: Form.field(Required),
-        quantity: Form.field(Form.NumberInput),
+        sku: Form.field(Required, { initial: "" }),
+        quantity: Form.field(Form.NumberInput, { initial: "1" }),
       },
     },
     ({ realm, fields, dependencies }) => ({
-      sku: { initial: "" },
       quantity: {
-        initial: "1",
         $issues: Computed.make(realm, (read) => {
           const sku = read(fields.sku.$output);
           const quantity = read(fields.quantity.$output);
@@ -214,18 +208,14 @@ describe("a group's rules read the form's dependencies", () => {
     name: "invoice",
     dependencies: Form.dependencies<{ readonly catalog: Catalog; readonly currency: string }>(),
     fields: {
-      lines: Form.list(Line),
+      lines: Form.list(Line, { initial: [{ sku: "pen", quantity: "5" }] }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      lines: { initial: [{ sku: "pen", quantity: "5" }] },
-    });
-  }
+  }) {}
 
   test("an item of a list, made at any time, checks against the catalog", () => {
     const realm = Realm.make();
     const $stock = Box.make<ReadonlyMap<string, number>>(realm, new Map([["pen", 3]]));
-    const form = Invoice.make(realm, { catalog: { $stock }, currency: "EUR" });
+    const form = Invoice.make(realm, {}, { catalog: { $stock }, currency: "EUR" });
     expect(peek(form.$issues)).toEqual([
       { path: ["lines", 0, "quantity"], code: "out_of_stock", params: { available: 3 } },
     ]);
@@ -244,25 +234,15 @@ describe("$errors", () => {
   class Contact extends Form.Class({
     name: "contact",
     fields: {
-      name: Form.field(Required),
+      name: Form.field(Required, { initial: "" }),
       address: Form.group({
         fields: {
-          city: Form.field(Required),
+          city: Form.field(Required, { initial: "" }),
         },
       }),
-      tags: Form.list(Form.field(Required)),
+      tags: Form.list(Form.field(Required), { initial: ["a", ""] }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      name: { initial: "" },
-      address: {
-        fields: {
-          city: { initial: "" },
-        },
-      },
-      tags: { initial: ["a", ""] },
-    });
-  }
+  }) {}
 
   test("lists the issues the show policy lets through, with paths", () => {
     const realm = Realm.make();
@@ -316,32 +296,19 @@ describe("at(path)", () => {
       fields: {
         address: Form.group({
           fields: {
-            city: Form.field(Schema.String),
+            city: Form.field(Schema.String, { initial: "" }),
           },
         }),
         lines: Form.list(
-          Form.group(
-            {
-              fields: {
-                sku: Form.field(Schema.String),
-              },
+          Form.group({
+            fields: {
+              sku: Form.field(Schema.String, { initial: "" }),
             },
-            () => ({
-              sku: { initial: "" },
-            }),
-          ),
+          }),
+          { initial: [{ sku: "a" }] },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        address: {
-          fields: {
-            city: { initial: "" },
-          },
-        },
-        lines: { initial: [{ sku: "a" }] },
-      });
-    }
+    }) {}
     const form = Nested.make(realm);
     expect(form.at([])).toBe(form as never);
     expect(form.at(["address", "city"])).toBe(form.fields.address.fields.city as never);
@@ -360,18 +327,18 @@ describe("$dirtyDecoded", () => {
   class Product extends Form.Class({
     name: "product",
     fields: {
-      name: Form.field(Required),
-      price: Form.field(Form.NumberInput),
+      name: Form.field(Required, { initial: "Pen" }),
+      price: Form.field(Form.NumberInput, { initial: "2" }),
       size: Form.group({
         fields: {
-          width: Form.field(Form.NumberInput),
-          height: Form.field(Form.NumberInput),
+          width: Form.field(Form.NumberInput, { initial: "1" }),
+          height: Form.field(Form.NumberInput, { initial: "1" }),
         },
       }),
       range: Form.group({
         fields: {
-          from: Form.field(Form.NumberInput),
-          to: Form.field(Form.NumberInput),
+          from: Form.field(Form.NumberInput, { initial: "1" }),
+          to: Form.field(Form.NumberInput, { initial: "2" }),
         },
         schema: (struct) =>
           struct.pipe(
@@ -387,18 +354,12 @@ describe("$dirtyDecoded", () => {
             }),
           ),
       }),
-      tags: Form.list(Form.field(Schema.String)),
-      note: Form.field(Schema.String, { optional: true }),
+      tags: Form.list(Form.field(Schema.String), { initial: ["a"] }),
+      note: Form.field(Schema.String, { initial: "", optional: true }),
     },
   }) {
-    readonly state = Form.state(this, {
-      name: { initial: "Pen" },
-      price: { initial: "2" },
-      size: { fields: { width: { initial: "1" }, height: { initial: "1" } } },
-      range: { fields: { from: { initial: "1" }, to: { initial: "2" } } },
-      tags: { initial: ["a"] },
+    readonly rules = Form.rules(this, {
       note: {
-        initial: "",
         $isIncluded: Computed.make(
           this.realm,
           (read) => read(this.fields.name.$value) !== "hidden",
@@ -452,15 +413,12 @@ describe("number and date inputs", () => {
   class Dates extends Form.Class({
     name: "dates",
     fields: {
-      amount: Form.field(Form.NumberInput.check(Schema.isGreaterThan(0, { issue: "positive" }))),
-      due: Form.field(Form.DateInput),
+      amount: Form.field(Form.NumberInput.check(Schema.isGreaterThan(0, { issue: "positive" })), {
+        initial: "",
+      }),
+      due: Form.field(Form.DateInput, { initial: "" }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      amount: { initial: "" },
-      due: { initial: "" },
-    });
-  }
+  }) {}
 
   test("an empty box is required, text is not a number or a date, and checks run after", () => {
     const realm = Realm.make();
@@ -491,7 +449,7 @@ describe("an Effect check observed through $isBusy alone", () => {
   test("observing $isBusy starts the run, so a submit button that reads it is enabled again", async () => {
     const realm = Realm.make();
     const { counts, service } = accounts(1, new Set(["ada@x.io"]));
-    const form = SignUp.make(realm, { accounts: service });
+    const form = SignUp.make(realm, {}, { accounts: service });
     const stop = Source.observe(form.$isBusy);
     form.fields.email.change("ab@x.io");
     await sleep(30);
@@ -506,11 +464,10 @@ describe("an Effect check observed through $isBusy alone", () => {
     const realm = Realm.make({ onError: (error) => errors.push(error) });
     class Interrupting extends Form.Class({
       name: "interrupting",
-      fields: { email: Form.field(Required) },
+      fields: { email: Form.field(Required, { initial: "a" }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         email: {
-          initial: "a",
           $issues: Form.checkEffect(this.fields.email, () => Effect.interrupt),
         },
       });

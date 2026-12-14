@@ -60,15 +60,10 @@ class SignInForm extends Form.Class({
   name: "sign-in",
   dependencies: Form.dependencies<SignInDependencies>(),
   fields: {
-    email: Form.field(Email),
-    password: Form.field(Password),
+    email: Form.field(Email, { initial: "" }),
+    password: Form.field(Password, { initial: "" }),
   },
 }) {
-  readonly state = Form.state(this, {
-    email: { initial: "" },
-    password: { initial: "" },
-  });
-
   /**
    * Submits, then signs in with the decoded credentials. A rejection lands on
    * the form, and the password is reset, not cleared: the empty password is
@@ -182,7 +177,7 @@ const FormError = ({ form }: { readonly form: SignInForm }) => {
 };
 
 export const SignInExample = ({ realm }: { readonly realm: Realm }) => {
-  const [form] = useState(() => SignInForm.make(realm, { signIn: fakeSignIn }));
+  const [form] = useState(() => SignInForm.make(realm, {}, { signIn: fakeSignIn }));
   const submitting = useValue(form.$isSubmitting);
   const [signedIn, setSignedIn] = useState<string>();
   return (

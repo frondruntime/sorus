@@ -42,7 +42,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Model` | `Model.Class` | `Model.Schema`, `Model.boxField`, `Model.collectionField`, `Model.context`, `Model.decode`, `Model.restore` | `start`, `effect/classes` |
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
-| `Form`, from `@frondruntime/sorus-form` (alpha, rule 13; needs Effect) | `Form.Class`, `Form.state`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
+| `Form`, from `@frondruntime/sorus-form` (alpha, rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | Hold writes until asynchronous work ends, or show them early | `Stage.make`, `Stage.apply`, `{ visible: true }` | `sorus-stages-and-live-data` |
 | Load a request's answer, or a feed while it is observed | `Computed.fromPromise`, `Source.onObserved`, `Program.fromStream` | `sorus-stages-and-live-data` |
 | Save, restore, undo, or log every write | `read.snapshot`, `write.restore`, `Realm.onUpdate`, `write.revert` | `sorus-saving-and-history` |
-| Build a form: fields, validation, errors, submit | `Form.Class`, `Form.state`, `useField`, `useSubmit` | `sorus-forms` |
+| Build a form: fields, validation, errors, submit | `Form.Class`, `Form.rules`, `useField`, `useSubmit` | `sorus-forms` |
 | Test code on Sorus, or trace an error | `testRealm`, `record`, `isSorusError` | `sorus-testing-and-errors` |
 | Move code from MobX | the table under "MobX habits that do not carry over" | `sorus-from-mobx` |
 
@@ -291,24 +291,28 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       Sorus keeps no path index.
     - In Effect, `Program.updates(realm)` streams every record, unbounded.
 
-13. **A form is a `Form.Class`, from `@frondruntime/sorus-form`, with one
-    `readonly state = Form.state(this, { ... })` in its body.** The
-    package is an alpha on its own version line, installed as
+13. **A form is a `Form.Class`, from `@frondruntime/sorus-form`, made by
+    `Class.make(realm, start, dependencies)`.** The package is an alpha on
+    its own version line, built on Effect, installed as
     `@frondruntime/sorus-form@next` with `@frondruntime/sorus-form-react@next`
     for React; any alpha may change its API. A form is plain state: every
     `$` member of a part is a computed value read with `read`.
-    - Declare fields with `Form.field(schema)`, where the schema's encoded
-      side is the input and each check carries an `{ issue }` code; nest
-      `Form.group({ dependencies, fields })` and `Form.list(item)`. An issue
-      is stored as `{ code, params }`, never as text: the renderer turns a
-      code into text.
-    - The state holds one entry per part, no more and no fewer, or the
-      class does not compile: a field's `initial` (an input, written once)
-      or `$initial` (a computed value the baseline follows until the user
-      changes the field), and any of `$issues`, `$isDisabled`, and
-      `$isIncluded` (an optional part's only) as computed values. A list's
-      entry holds `initial`; a group stated by its holder holds `fields`,
-      and a group that states itself takes `(group) => ({ ... })`.
+    - Declare fields with `Form.field(schema, { initial })`, where the
+      schema's encoded side is the input and each check carries an
+      `{ issue }` code; nest `Form.group({ dependencies, fields })` and
+      `Form.list(item, { initial })`. An issue is stored as
+      `{ code, params }`, never as text: the renderer turns a code into
+      text.
+    - `make`, never `new`: `start` is keyed by part and holds every field
+      declared without `initial`; a missing or wrong start does not compile.
+    - Rules go in one `readonly rules = Form.rules(this, { ... })`, keyed
+      by part, each entry partial: computed values written with `this` for
+      `$issues`, `$isDisabled`, `$initial` (a start that follows state, so
+      `make` takes none for it), and `$isIncluded`, which an `optional: true`
+      part must have; and a field's `normalize`. A group ruled by its holder
+      takes `fields`; a group with its own rules takes
+      `(group) => ({ ... })`, which gives `$initial` to its fields without
+      `initial`. A form whose parts need no rules has no `rules`.
     - Read across parts in those computed values, through `$output`, never
       in a schema filter; a check that reaches a server is
       `Form.checkEffect(field, run)`, placed as that field's `$issues`. A
@@ -316,22 +320,21 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       `as const`. A number or a date typed into a box is `Form.NumberInput`
       or `Form.DateInput`: Effect's string-to-number schemas alone accept
       an empty box.
-    - Submit with `form.submit(run)`, or `useSubmit(form, run)` in React: it
-      fails with `FormInvalidError` after showing and focusing the issues,
-      holds `$isSubmitting` until `run` ends, and refuses a second submit
-      with `FormSubmittingError`. A server's refusal goes back through
+    - Submit with an Effect method of the class that calls
+      `this.submit(run)`, or `useSubmit(form, run)` in React: it fails with
+      `FormInvalidError` after showing and focusing the issues, holds
+      `$isSubmitting` until `run` ends, and refuses a second submit with
+      `FormSubmittingError`. A server's refusal goes back through
       `form.reject(issues)` inside `run`, which ends the submit `Invalid`;
       read how the last submit ended from `form.$submitOutcome`, never from
       a box of the application's.
-    - Start a form from a saved record by reading it once in the body
-      (`Source.peek` or `Realm.untracked`) into each entry's `initial`;
-      take a refetched one with
-      `form.reset(form.encode(saved), { keepDirty: true })`. A `$initial`
-      field takes nothing from it: its computed value reads the record.
-      Send `$dirtyDecoded` as a patch.
-    - In React, make the form with `useForm(Class, dependencies)` under a
-      `RealmProvider`, or take it as a prop; render each input with
-      `useField(field)`; read a flag with `useValue(part.$isBusy)` or
+    - A saved record's inputs go to `make`, from a static method when
+      computed from the dependencies. Take a refetched record with
+      `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
+      field reads it itself. Send `$dirtyDecoded` as a patch.
+    - In React, make the form with `useForm(Class, start, dependencies)`
+      under a `RealmProvider`, or take it as a prop; render each input
+      with `useField(field)`; read a flag with `useValue(part.$isBusy)` or
       several with `usePartState(part)`; show `$error`, not `$issue`. Never
       read `Form.bind` through `useSelect`, never keep a submitting flag or
       a last-submit status in `useState`, and never dispose a form

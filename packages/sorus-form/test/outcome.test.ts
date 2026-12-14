@@ -12,27 +12,16 @@ class Offline extends Data.TaggedError("Offline")<Record<never, never>> {}
 class SignIn extends Form.Class({
   name: "sign-in",
   fields: {
-    email: Form.field(Required),
-    password: Form.field(Required),
+    email: Form.field(Required, { initial: "a@b" }),
+    password: Form.field(Required, { initial: "x" }),
     address: Form.group({
       fields: {
-        city: Form.field(Required),
+        city: Form.field(Required, { initial: "Oslo" }),
       },
     }),
-    tags: Form.list(Form.field(Required)),
+    tags: Form.list(Form.field(Required), { initial: ["one"] }),
   },
-}) {
-  readonly state = Form.state(this, {
-    email: { initial: "a@b" },
-    password: { initial: "x" },
-    address: {
-      fields: {
-        city: { initial: "Oslo" },
-      },
-    },
-    tags: { initial: ["one"] },
-  });
-}
+}) {}
 
 const failureOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
   Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;

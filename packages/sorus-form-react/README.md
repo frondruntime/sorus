@@ -1,7 +1,7 @@
 # @frondruntime/sorus-form-react
 
-React hooks for `@frondruntime/sorus-form`, forms on Sorus and Effect
-Schema. It emphasizes:
+React hooks for `@frondruntime/sorus-form`, forms on Sorus, built on
+Effect. It emphasizes:
 
 - **A part acts, a hook reads.** Form state is the `$` members on a part,
   read with `useValue` from `@frondruntime/sorus-react`; this package adds
@@ -32,7 +32,7 @@ manager finds no release.
 
 | Export | Does |
 | --- | --- |
-| `useForm(Class, dependencies?)` | Makes a form in the provider's realm for the component's lifetime, and disposes it on unmount. StrictMode keeps it. |
+| `useForm(Class, start, dependencies)` | Makes a form with `Class.make` in the provider's realm for the component's lifetime, and disposes it on unmount; a new class, start, or dependencies make a new one. StrictMode keeps it. |
 | `FormProvider`, `useFormContext(Class)` | Hand a form down the tree; the nearest form of the class. |
 | `useField(field)` | The props an input needs, `Form.bind`'s answer. |
 | `usePartState(part)` | A part's flags as one snapshot: `isValid`, `isDirty`, `isTouched`, `isBusy`, and the rest. |
@@ -45,7 +45,7 @@ manager finds no release.
 ## Rule for agents
 
 - **A form component uses these hooks, each with its part.** Make the form
-  with `useForm(Class, dependencies)` under a `RealmProvider`, or take it
+  with `useForm(Class, start, dependencies)` under a `RealmProvider`, or take it
   as a prop; render each input with `useField(field)`; read a flag with
   `useValue(part.$isBusy)` or several with `usePartState(part)`; submit with
   `<form onSubmit={useSubmit(form, run)}>`, and show how it ended with

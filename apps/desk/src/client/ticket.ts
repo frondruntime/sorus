@@ -76,38 +76,39 @@ export class OrderTicket extends Form.Class({
   show: () => true,
 }) {
   /**
-   * Where the ticket starts, read once: an amendment starts from the order,
-   * a new order from the desk's defaults.
+   * Makes the ticket, started once: an amendment starts from the order, a new
+   * order from the desk's defaults.
    */
-  private readonly start = Realm.untracked(this.realm, (read) => {
-    const { order, orders, tile } = this.dependencies;
-    const value = order ? read(order.$value) : undefined;
-    const tomorrow = new Date(Date.parse(`${orders.today()}T00:00:00Z`) + 86400000)
-      .toISOString()
-      .slice(0, 10);
-    if (value !== undefined) {
-      const { side, notional, limitPrice, timeInForce, expiry, note } = value;
-      return { side, notional, limitPrice, timeInForce, expiry: expiry || tomorrow, note };
-    }
-    return {
-      side: "buy" as const,
-      notional: read(orders.account.settings.$defaultNotionals)[tile.pair.symbol],
-      limitPrice: read(tile.$prices).current?.bid ?? "1",
-      timeInForce: "day" as const,
-      expiry: tomorrow,
-      note: "",
-    };
-  });
+  static for(realm: Realm, dependencies: TicketDependencies): OrderTicket {
+    const { order, orders, tile } = dependencies;
+    const start = Realm.untracked(realm, (read) => {
+      const value = order ? read(order.$value) : undefined;
+      const tomorrow = new Date(Date.parse(`${orders.today()}T00:00:00Z`) + 86400000)
+        .toISOString()
+        .slice(0, 10);
+      if (value !== undefined) {
+        const { side, notional, limitPrice, timeInForce, expiry, note } = value;
+        return { side, notional, limitPrice, timeInForce, expiry: expiry || tomorrow, note };
+      }
+      return {
+        side: "buy" as const,
+        notional: read(orders.account.settings.$defaultNotionals)[tile.pair.symbol],
+        limitPrice: read(tile.$prices).current?.bid ?? "1",
+        timeInForce: "day" as const,
+        expiry: tomorrow,
+        note: "",
+      };
+    });
+    return OrderTicket.make(realm, start, dependencies);
+  }
   /** An amendment edits the notional and the limit price alone. */
   private readonly $isAmending = Computed.make(
     this.realm,
     () => this.dependencies.order !== undefined,
   );
-  readonly state = Form.state(this, {
-    side: { initial: this.start.side, $isDisabled: this.$isAmending },
-    notional: { initial: this.start.notional },
+  readonly rules = Form.rules(this, {
+    side: { $isDisabled: this.$isAmending },
     limitPrice: {
-      initial: this.start.limitPrice,
       $issues: Computed.make(this.realm, (read) => {
         const limitPrice = read(this.fields.limitPrice.$output);
         return limitPrice !== undefined &&
@@ -116,9 +117,8 @@ export class OrderTicket extends Form.Class({
           : [];
       }),
     },
-    timeInForce: { initial: this.start.timeInForce, $isDisabled: this.$isAmending },
+    timeInForce: { $isDisabled: this.$isAmending },
     expiry: {
-      initial: this.start.expiry,
       // An expiry belongs to a good-till-date order alone.
       $isIncluded: Computed.make(
         this.realm,
@@ -132,7 +132,7 @@ export class OrderTicket extends Form.Class({
           : [];
       }),
     },
-    note: { initial: this.start.note, $isDisabled: this.$isAmending },
+    note: { $isDisabled: this.$isAmending },
   });
   get orders(): Orders {
     return this.dependencies.orders;

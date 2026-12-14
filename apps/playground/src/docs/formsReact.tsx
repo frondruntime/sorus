@@ -23,7 +23,7 @@ const messages: Readonly<Record<string, string>> = {
 
 export const SignUpPage = ({ taken }: { readonly taken: Box<ReadonlySet<string>> }) => {
   // One form while the page is mounted; disposed on unmount.
-  const form = useForm(SignUp, { taken });
+  const form = useForm(SignUp, {}, { taken });
   const submit = useSubmit(form, send);
   const { isBusy } = usePartState(form);
   return (

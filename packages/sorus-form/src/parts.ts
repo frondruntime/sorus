@@ -30,7 +30,7 @@ import {
   type ListDeclaration,
   type Show,
 } from "./declare.ts";
-import { type AnyDecoded, decoding, type Gate, Runner } from "./decoding.ts";
+import { type AnyDecoded, decoding, type Gate, type Runner } from "./decoding.ts";
 import {
   type AnyIssue,
   type AnyPathIssue,
@@ -186,11 +186,25 @@ const entryIssues = (rules: Rules, read: Read): ReadonlyArray<AnyPathIssue> =>
 
 const noRules: Rules = {};
 
-/** A kit member read before the form's `state` stated the part. */
-const stateMissing = (): SorusUsageError =>
+/** A kit member that reads rules, read before the form's rules ran. */
+const rulesMissing = (): SorusUsageError =>
   new SorusUsageError(
-    "sorus-form/state-missing",
-    "sorus-form: a part was read before its form's state stated it; the body states every part with `readonly state = Form.state(this, { ... })`, and a member that reads a part when it is made comes after it",
+    "sorus-form/rules-missing",
+    "sorus-form: a part's issues or flags were read before its form's rules ran; `readonly rules = Form.rules(this, { ... })` runs in the body, so a member that reads them when it is made comes after it",
+  );
+
+/** A field with no start: no `initial` in its declaration, none from `make`, and no `$initial` rule. */
+export const startMissing = (where: string): SorusUsageError =>
+  new SorusUsageError(
+    "sorus-form/start-missing",
+    `sorus-form: ${where} has no start; declare one with Form.field(schema, { initial }), give it to make, or give the field an $initial rule`,
+  );
+
+/** A start given to a field whose rules give `$initial`. */
+export const startTwice = (where: string): SorusUsageError =>
+  new SorusUsageError(
+    "sorus-form/start-twice",
+    `sorus-form: ${where} got a start, and its rules give $initial; the field follows $initial, so make takes no start for it`,
   );
 
 /** Whether `value` is a box, a computed value, or an atom Sorus made. */
@@ -210,8 +224,8 @@ const notObservable = (label: string, key: string, value: unknown): SorusUsageEr
     `sorus-form: ${label} gives ${key} ${typeof value === "function" ? "a function" : describe(value)}; a $ key takes a computed value, an existing $ member or Computed.make(realm, (read) => ...)`,
   );
 
-const stateIncomplete = (message: string): SorusUsageError =>
-  new SorusUsageError("sorus-form/state-incomplete", `sorus-form: ${message}`);
+const rulesIncomplete = (message: string): SorusUsageError =>
+  new SorusUsageError("sorus-form/rules-incomplete", `sorus-form: ${message}`);
 
 const unknownKey = (message: string): SorusUsageError =>
   new SorusUsageError("sorus-form/unknown-key", `sorus-form: ${message}`);
@@ -230,8 +244,8 @@ interface EntryRecord {
 }
 
 /**
- * Applies a group's entries: one per part, no more, no fewer. `label` names
- * where they were written, for the messages.
+ * Applies a group's rules: an entry for any of its parts, `{}` for the rest.
+ * `label` names where they were written, for the messages.
  */
 export const applyEntries = (
   read: Read,
@@ -241,23 +255,74 @@ export const applyEntries = (
   label: string,
 ): void => {
   if (typeof entries !== "object" || entries === null) {
-    throw stateIncomplete(`${label} is not a record of entries, one per part`);
+    throw rulesIncomplete(`${label} is not a record of rules, keyed by part`);
   }
   const unknown = Object.keys(entries).filter((key) => !Object.hasOwn(group.fields, key));
   if (unknown.length > 0) {
     throw new SorusUsageError(
-      "sorus-form/unknown-part",
-      `sorus-form: ${label} states ${unknown.map((key) => `"${key}"`).join(", ")}, which the group does not declare; an entry is keyed by its part`,
-    );
-  }
-  const missing = Object.keys(group.fields).filter((key) => !Object.hasOwn(entries, key));
-  if (missing.length > 0) {
-    throw stateIncomplete(
-      `${label} leaves out ${missing.map((key) => `"${key}"`).join(", ")}; every part has an entry, {} where a field states only where it starts`,
+      "sorus-form/rule-unknown-part",
+      `sorus-form: ${label} gives rules for ${unknown.map((key) => `"${key}"`).join(", ")}, which the group does not declare; rules are keyed by part`,
     );
   }
   for (const [key, part] of Object.entries(group.fields)) {
-    part.applyEntry(read, write, (entries as Record<string, unknown>)[key], `${label}, "${key}"`);
+    const entry = (entries as Record<string, unknown>)[key];
+    part.applyEntry(read, write, entry === undefined ? {} : entry, `${label}, "${key}"`);
+  }
+};
+
+/**
+ * Writes the starts `make` gives, below `group`: a field's input, a list's
+ * items, a group's record. Runs before the class body, so a member reads
+ * every value from its first line.
+ */
+export const applyStarts = (
+  read: Read,
+  write: Write,
+  group: GroupPart,
+  starts: unknown,
+  where: string,
+): void => {
+  if (typeof starts !== "object" || starts === null) {
+    throw new SorusUsageError(
+      "sorus-form/start-unknown-part",
+      `sorus-form: ${where === "" ? "make" : where} got ${describe(starts)} as its start; a group's start is a record keyed by part`,
+    );
+  }
+  for (const [key, value] of Object.entries(starts)) {
+    const part = group.fields[key];
+    const at = where === "" ? `"${key}"` : `${where}."${key}"`;
+    if (part === undefined) {
+      throw new SorusUsageError(
+        "sorus-form/start-unknown-part",
+        `sorus-form: make got a start for ${at}, which the form does not declare`,
+      );
+    }
+    if (value === undefined) continue;
+    if (part instanceof FieldPart) {
+      if (part.derives()) throw startTwice(`the field ${at}`);
+      part.start(write, value);
+    } else if (part instanceof GroupPart) {
+      applyStarts(read, write, part, value, at);
+    } else if (part instanceof ListPart) {
+      if (!Array.isArray(value)) {
+        throw new SorusUsageError(
+          "sorus-form/start-unknown-part",
+          `sorus-form: make got ${describe(value)} for the list ${at}; a list's start is an array of items`,
+        );
+      }
+      part.resetIn(read, write, value, {});
+    }
+  }
+};
+
+/** Throws `sorus-form/start-missing` for the first field at or below `part` with no start. */
+export const verifyStarted = (read: Read, part: Base, where: string): void => {
+  if (part instanceof FieldPart) {
+    if (!part.hasStart()) throw startMissing(where === "" ? "a list's item" : `the field ${where}`);
+    return;
+  }
+  for (const [key, child] of (part as Branch).children(read)) {
+    verifyStarted(read, child, where === "" ? `"${String(key)}"` : `${where}."${String(key)}"`);
   }
 };
 
@@ -446,11 +511,11 @@ export abstract class Base {
     });
   }
 
-  /** What the part's entry gives it; throws `sorus-form/state-missing` before its state ran. */
+  /** What the part's rules give it; throws `sorus-form/rules-missing` before its rules ran. */
   protected rulesOf(read: Read): Rules {
     const rules = read(this["~entry"]);
     if (rules === undefined) {
-      throw stateMissing();
+      throw rulesMissing();
     }
     return rules;
   }
@@ -483,10 +548,16 @@ export abstract class Base {
     own: ReadonlyArray<string>,
   ): { readonly rules: Rules; readonly entry: EntryRecord } {
     if (typeof entry !== "object" || entry === null) {
-      throw stateIncomplete(`${label} has no entry; a part with nothing to state is {}`);
+      throw rulesIncomplete(`${label} is not a record of rules; a part with none is {}`);
     }
     const record = entry as EntryRecord;
     for (const key of Object.keys(record)) {
+      if (key === "initial") {
+        throw new SorusUsageError(
+          "sorus-form/initial-in-rules",
+          `sorus-form: ${label} holds initial; rules say nothing of where a part starts: declare it with Form.field(schema, { initial }) or Form.list(item, { initial }), or give it to make`,
+        );
+      }
       if (key === "normalize" && this.kind !== "field") {
         throw new SorusUsageError(
           "sorus-form/normalize-not-field",
@@ -512,8 +583,8 @@ export abstract class Base {
       );
     }
     if (record.$isIncluded === undefined && this.optional) {
-      throw stateIncomplete(
-        `${label} has no $isIncluded, and the part is declared optional: true; its entry states when it is included`,
+      throw rulesIncomplete(
+        `${label} has no $isIncluded, and the part is declared optional: true; its rules state when it is included`,
       );
     }
     const issues = record.$issues as Computed<unknown> | undefined;
@@ -771,7 +842,7 @@ export class FieldPart extends Base {
   /** The entry's `$initial`, which the baseline follows; `undefined` for a field started by `initial`. */
   private readonly $derived: Box<Computed<unknown> | undefined>;
   private readonly decoding: Runner<AnyDecoded>;
-  /** The first baseline `initial` wrote: what `empty` defaults to. */
+  /** The field's start, declared or given to `make`: what `empty` defaults to. */
   private first: { readonly value: unknown } | undefined;
   private readonly declaration: FieldDeclaration;
   private target: Focusable | null = null;
@@ -783,8 +854,13 @@ export class FieldPart extends Base {
     const equals = (left: unknown, right: unknown): boolean =>
       Object.is(left, right) ||
       (left !== undefined && right !== undefined && equivalence(left, right));
-    this.$input = cell<unknown>(realm, undefined);
-    this.$start = cell<unknown>(realm, undefined);
+    // A declared start is where the field starts in every form; `make` may replace it.
+    const declared = Object.hasOwn(declaration, "initial");
+    this.$input = cell<unknown>(realm, declared ? declaration.initial : undefined);
+    this.$start = cell<unknown>(realm, declared ? declaration.initial : undefined);
+    if (declared) {
+      this.first = { value: declaration.initial };
+    }
     this.$derived = cell<Computed<unknown> | undefined>(realm, undefined);
     this.$isTouched = cell(realm, false);
     this.$isFocused = cell(realm, false);
@@ -869,34 +945,27 @@ export class FieldPart extends Base {
     return this.first?.value;
   }
 
-  /** Writes a starting input as the baseline and the input. */
+  /** Writes a starting input, from `make` or an item's value, as the baseline and the input. */
   start(write: Write, value: unknown): void {
     write(this.$start, value);
     write(this.$input, value);
-    if (this.first === undefined) {
-      this.first = { value };
-    }
+    this.first = { value };
+    this.given = true;
+  }
+
+  /** `make` or a list gave this field a start: its rules may not give `$initial`. */
+  private given = false;
+
+  /** Whether the field has somewhere to start: declared, given, or an `$initial` rule. */
+  hasStart(): boolean {
+    return this.first !== undefined || this.derives();
   }
 
   applyEntry(_read: Read, write: Write, entry: unknown, label: string): void {
-    const { rules, entry: record } = this.readEntry(entry, label, [
-      "initial",
-      "$initial",
-      "normalize",
-    ]);
-    // Presence, not value: an input schema that takes `undefined` starts there.
-    const hasInitial = Object.hasOwn(record, "initial");
+    const { rules, entry: record } = this.readEntry(entry, label, ["$initial", "normalize"]);
     const derived = record.$initial as Computed<unknown> | undefined;
-    if (hasInitial && derived !== undefined) {
-      throw new SorusUsageError(
-        "sorus-form/initial-derived",
-        `sorus-form: ${label} holds both initial and $initial; a field starts from one`,
-      );
-    }
-    if (!hasInitial && derived === undefined) {
-      throw stateIncomplete(
-        `${label} has neither initial nor $initial; a field's entry says where it starts`,
-      );
+    if (derived !== undefined && this.given) {
+      throw startTwice(label);
     }
     const normalize = record.normalize;
     this.installRules(
@@ -905,9 +974,7 @@ export class FieldPart extends Base {
         ? rules
         : { ...rules, normalize: normalize as (read: Read, input: unknown) => unknown },
     );
-    if (derived === undefined) {
-      this.start(write, record.initial);
-    } else {
+    if (derived !== undefined) {
       write(this.$derived, derived);
     }
   }
@@ -981,6 +1048,9 @@ export class FieldPart extends Base {
     }
     if (initial !== undefined) {
       write(this.$start, initial);
+      if (this.first === undefined) {
+        this.first = { value: initial };
+      }
     }
     write(this.$input, read(this.$start));
     write(this.$isTouched, false);
@@ -1394,46 +1464,36 @@ export class GroupPart extends Branch {
       }
       return undefined;
     });
-    const state = declaration.state;
-    if (state !== undefined) {
-      // A group that states itself: once per part made from the declaration.
-      const entries = state(this.context);
+    const rules = declaration.rules;
+    if (rules !== undefined) {
+      // A group with its own rules: once per part made from the declaration.
+      // Its fields start where they are declared, or follow an `$initial` rule.
+      const entries = rules(this.context);
       Realm.update(realm, (read, write) => {
-        applyEntries(read, write, this, entries, "the group's state function");
+        applyEntries(read, write, this, entries, "the group's rules function");
         return undefined;
       });
       verifyPlaced(scope, this);
+      for (const [key, part] of this.entries) {
+        if (part instanceof FieldPart && !part.hasStart()) {
+          throw startMissing(`the field "${key}" of a group with a rules function`);
+        }
+      }
     }
   }
 
+  /** Whether the group's declaration has a rules function, so no holder rules its parts. */
+  ownsRules(): boolean {
+    return this.declaration.rules !== undefined;
+  }
+
   applyEntry(read: Read, write: Write, entry: unknown, label: string): void {
-    const stated = this.declaration.state !== undefined;
-    const { rules, entry: record } = this.readEntry(
-      entry,
-      label,
-      stated ? ["initial"] : ["fields"],
-    );
+    const own = this.declaration.rules !== undefined;
+    const { rules, entry: record } = this.readEntry(entry, label, own ? [] : ["fields"]);
     this.installRules(write, rules);
-    if (stated) {
-      const initial = record.initial as Readonly<Record<string, unknown>> | undefined;
-      if (initial !== undefined) {
-        const unknown = Object.keys(initial).filter((key) => !Object.hasOwn(this.fields, key));
-        if (unknown.length > 0) {
-          throw new SorusUsageError(
-            "sorus-form/unknown-part",
-            `sorus-form: ${label}'s initial names ${unknown.map((key) => `"${key}"`).join(", ")}, which the group does not declare`,
-          );
-        }
-        this.resetIn(read, write, initial, {});
-      }
-      return;
+    if (!own) {
+      applyEntries(read, write, this, record.fields ?? {}, label);
     }
-    if (record.fields === undefined) {
-      throw stateIncomplete(
-        `${label} has no fields; a group declared without a state function is stated by its holder, under fields: { every part }`,
-      );
-    }
-    applyEntries(read, write, this, record.fields, label);
   }
 
   children(): ReadonlyArray<readonly [PathKey, Base]> {
@@ -1572,17 +1632,18 @@ export class ListPart extends Branch {
       realm,
       (read) => new Map(read(this.$items).map(({ key }, index) => [key, index])),
     );
+    const initial = declaration.initial;
+    if (initial !== undefined && initial.length > 0) {
+      Realm.update(realm, (read, write) => {
+        this.resetIn(read, write, initial, {});
+        return undefined;
+      });
+    }
   }
 
-  applyEntry(read: Read, write: Write, entry: unknown, label: string): void {
-    const { rules, entry: record } = this.readEntry(entry, label, ["initial"]);
-    if (!Array.isArray(record.initial)) {
-      throw stateIncomplete(
-        `${label} has no initial; a list's entry holds its starting items, [] for none`,
-      );
-    }
+  applyEntry(_read: Read, write: Write, entry: unknown, label: string): void {
+    const { rules } = this.readEntry(entry, label, []);
     this.installRules(write, rules);
-    this.resetIn(read, write, record.initial, {});
   }
 
   children(read: Read): ReadonlyArray<readonly [PathKey, Base]> {
@@ -1776,24 +1837,27 @@ export class ListPart extends Branch {
   }
 
   /**
-   * Makes an item. A group's item starts where its state function starts it,
-   * and `initial` replaces any of its parts; a field's item starts at
-   * `initial`, which it requires.
+   * Makes an item. Its parts start where they are declared, and `initial`
+   * replaces any of them; a field with no declared start takes its input
+   * from `initial`, and throws `sorus-form/start-missing` without one. A
+   * group item with no rules function has no rules.
    */
   private create(read: Read, write: Write, initial: unknown): ListItem {
     const key = this.nextKey++;
     const part = build(this.realm, this.declaration.item, this.scope);
+    // An item's own rules are none: the list's holder rules the list.
     part.installRules(write);
+    if (part instanceof GroupPart && !part.ownsRules()) {
+      applyEntries(read, write, part, {}, "a list's item");
+    }
     if (part instanceof FieldPart) {
-      if (initial === undefined) {
-        throw stateIncomplete(
-          "a list of fields got an item with no input; add and insert take the field's input",
-        );
+      if (initial !== undefined) {
+        part.start(write, initial);
       }
-      part.start(write, initial);
     } else if (initial !== undefined) {
       part.resetIn(read, write, initial, {});
     }
+    verifyStarted(read, part, "");
     part.attach(write, { container: this, key });
     return { key, part };
   }
