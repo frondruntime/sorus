@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.0-alpha.3](https://github.com/frondruntime/sorus/compare/sorus-form-v0.1.0-alpha.2...sorus-form-v0.1.0-alpha.3) (2026-12-14)
+
+
+### Features
+
+* **sorus-form:** breaking: starts in the declaration and make, rules in Form.rules ([#39](https://github.com/frondruntime/sorus/issues/39)) ([c9a2ae6](https://github.com/frondruntime/sorus/commit/c9a2ae605b70a8f529ff66a277be992527453267))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from ^0.4.0 to ^0.4.1
+  * devDependencies
+    * @frondruntime/sorus bumped to 0.4.1
+    * @frondruntime/sorus-core bumped to 0.4.1
+  * peerDependencies
+    * @frondruntime/sorus bumped from ^0.4.0 to ^0.4.1
+
 ## [0.1.0-alpha.2](https://github.com/frondruntime/sorus/compare/sorus-form-v0.1.0-alpha.1...sorus-form-v0.1.0-alpha.2) (2026-12-13)
 
 
