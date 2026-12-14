@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.1](https://github.com/frondruntime/sorus/compare/sorus-effect-v0.4.0...sorus-effect-v0.4.1) (2026-12-14)
+
+
+### Miscellaneous Chores
+
+* **sorus-effect:** Synchronize sorus versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @frondruntime/sorus bumped to 0.4.1
+    * @frondruntime/sorus-core bumped to 0.4.1
+  * peerDependencies
+    * @frondruntime/sorus bumped from 0.4.0 to 0.4.1
+
 ## [0.4.0](https://github.com/frondruntime/sorus/compare/sorus-effect-v0.3.2...sorus-effect-v0.4.0) (2026-12-13)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/frondruntime/sorus/compare/sorus-core-v0.4.0...sorus-core-v0.4.1) (2026-12-14)
+
+
+### Miscellaneous Chores
+
+* **sorus-core:** Synchronize sorus versions
+
 ## [0.4.0](https://github.com/frondruntime/sorus/compare/sorus-core-v0.3.2...sorus-core-v0.4.0) (2026-12-13)
 
 
