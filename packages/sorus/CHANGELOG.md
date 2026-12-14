@@ -5,7 +5,6 @@
 
 ### Features
 
-* **sorus-form:** breaking: starts in the declaration and make, rules in Form.rules ([c9a2ae6](https://github.com/frondruntime/sorus/commit/c9a2ae605b70a8f529ff66a277be992527453267))
 * **sorus-form:** breaking: starts in the declaration and make, rules in Form.rules ([#39](https://github.com/frondruntime/sorus/issues/39)) ([c9a2ae6](https://github.com/frondruntime/sorus/commit/c9a2ae605b70a8f529ff66a277be992527453267))
 
 
