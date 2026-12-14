@@ -25,3 +25,13 @@ export const later = (milliseconds: number, issue: string, fails: (value: string
       encode: SchemaGetter.passthrough(),
     }),
   );
+
+/** The code a call's `SorusUsageError` carries, or `undefined` when it does not throw one. */
+export const thrownCode = (run: () => unknown): string | undefined => {
+  try {
+    run();
+  } catch (error) {
+    return (error as { readonly code?: string }).code;
+  }
+  return undefined;
+};

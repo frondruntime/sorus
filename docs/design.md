@@ -1751,19 +1751,25 @@ any watch, autorun, or component reads with `read` (ruling 66). The code is
 `decoding.ts` the runner behind decoding and Effect checks, `lifetime.ts`
 what `Form.dispose` interrupts, `parts.ts` the field, group, and list at
 run time, `form-class.ts` `Form.Class`, `submit`, and `Form.dispose`,
-`state.ts` `Form.state` and `Form.checkEffect`,
+`state.ts` `Form.rules` and `Form.checkEffect`,
 `inputs.ts` the number and date inputs, and `bind.ts` `Form.bind`. The
 React hooks are `packages/sorus-form-react`.
 
-- **State.** `Form.Class` makes the parts with no entries; the body's
-  `readonly state = Form.state(this, { ... })` checks the map against the
-  declaration and writes every entry in one update, into each part's
-  `"~entry"` box (named with `~` so a member of the body never shadows it).
-  A part reads its `$issues`, `$isDisabled`, `$isIncluded`, and
-  `normalize` from that box, so a computed value an entry gives is read
-  where the part reads it, and a part read before the state ran throws
-  `sorus-form/state-missing` (ruling 85). A group with a state function
-  runs it when the group is made, once per form and once per list item.
+- **Starts and rules.** `Class.make` passes a door symbol to the
+  constructor, so `new` throws `sorus-form/made-by-new`; the base
+  constructor makes the parts and writes every start, from the
+  declaration's `initial` and `make`'s record, before the subclass's field
+  initializers run, so the body reads every `$value` (ruling 88). The
+  body's `readonly rules = Form.rules(this, { ... })` checks the map
+  against the declaration and writes every rule in one update, into each
+  part's `"~entry"` box (named with `~` so a member of the body never
+  shadows it). A part reads its `$issues`, `$isDisabled`, `$isIncluded`,
+  and `normalize` from that box, so a computed value a rule gives is read
+  where the part reads it, and a part read before the rules ran throws
+  `sorus-form/rules-missing`. After the constructor, `make` checks the
+  rules a form needs (an optional part's `$isIncluded`) and that no field
+  is left with no start. A group with a rules function runs it when the
+  group is made, once per form and once per list item.
   A group's `encode` leaves out a field whose entry holds `$initial`, so a
   record from it never gives that field a baseline; a list encodes through
   the first item it holds, since a declaration alone cannot see an item's

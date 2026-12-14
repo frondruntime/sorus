@@ -19,23 +19,20 @@ export class SignUp extends Form.Class({
   name: "sign-up",
   dependencies: Form.dependencies<{ readonly taken: Box<ReadonlySet<string>> }>(),
   fields: {
-    email: Form.field(Email),
-    password: Form.field(Password),
-    confirm: Form.field(Schema.String),
+    email: Form.field(Email, { initial: "" }),
+    password: Form.field(Password, { initial: "" }),
+    confirm: Form.field(Schema.String, { initial: "" }),
   },
 }) {
-  // Every part has one entry: where it starts, and what it reads from state.
-  readonly state = Form.state(this, {
+  // A part starts where its declaration says; its rules read state.
+  readonly rules = Form.rules(this, {
     email: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) => {
         const email = read(this.fields.email.$output);
         return email !== undefined && read(this.dependencies.taken).has(email) ? ["taken"] : [];
       }),
     },
-    password: { initial: "" },
     confirm: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) =>
         read(this.fields.confirm.$value) === read(this.fields.password.$value) ? [] : ["mismatch"],
       ),
@@ -44,7 +41,7 @@ export class SignUp extends Form.Class({
 }
 
 const $taken = Box.make<ReadonlySet<string>>(realm, new Set(["ada@example.com"]));
-const signUp = SignUp.make(realm, { taken: $taken });
+const signUp = SignUp.make(realm, {}, { taken: $taken });
 // #endregion
 
 // #region submit
@@ -79,17 +76,16 @@ const emailProps = (read: Read) => Form.bind(read, signUp.fields.email);
 const Address = Form.group(
   {
     fields: {
-      country: Form.field(Schema.Literals(["us", "fr"])),
+      country: Form.field(Schema.Literals(["us", "fr"]), { initial: "us" }),
       state: Form.field(Schema.String.check(Schema.isNonEmpty({ issue: "required" })), {
+        initial: "",
         optional: true,
       }),
     },
   },
-  // A group that states its own parts reads only them, so it works in any form.
+  // A group that rules its own parts reads only them, so it works in any form.
   ({ realm, fields }) => ({
-    country: { initial: "us" },
     state: {
-      initial: "",
       $isIncluded: Computed.make(realm, (read) => read(fields.country.$value) === "us"),
     },
   }),
@@ -100,31 +96,20 @@ class Checkout extends Form.Class({
   fields: {
     shipping: Address,
     lines: Form.list(
-      Form.group(
-        {
-          fields: {
-            sku: Form.field(Schema.String),
-            // Empty stores sorus-form/required, never 0; "abc" stores sorus-form/number.
-            quantity: Form.field(Form.NumberInput),
-          },
+      Form.group({
+        fields: {
+          sku: Form.field(Schema.String, { initial: "" }),
+          // Empty stores sorus-form/required, never 0; "abc" stores sorus-form/number.
+          quantity: Form.field(Form.NumberInput, { initial: "1" }),
         },
-        () => ({
-          sku: { initial: "" },
-          quantity: { initial: "1" },
-        }),
-      ),
+      }),
       {
         key: (line) => line.sku,
         schema: (array) => array.check(Schema.isMinLength(1, { issue: "empty_cart" })),
       },
     ),
   },
-}) {
-  readonly state = Form.state(this, {
-    shipping: {},
-    lines: { initial: [] },
-  });
-}
+}) {}
 
 const checkout = Checkout.make(realm);
 checkout.fields.lines.add({ sku: "pen", quantity: "2" });

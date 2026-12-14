@@ -26,7 +26,7 @@ describe("skills/", () => {
         unresolved(
           names,
           "probe",
-          "`Box.make` `read.row` `useValue` `sorus/realm-disposed` `Form.state` `useField`",
+          "`Box.make` `read.row` `useValue` `sorus/realm-disposed` `Form.rules` `useField`",
         ),
       ).toEqual([]);
       expect(unresolved(names, "probe", "`Box.observe`")).toEqual([

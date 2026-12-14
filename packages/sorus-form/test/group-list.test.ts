@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { Box, Computed, Realm, Source } from "@frondruntime/sorus";
 import { Effect, Result, Schema, SchemaGetter } from "effect";
 import { Form } from "../src/index.ts";
-import { Amount, codes, later, Required, sleep } from "./helpers.ts";
+import { Amount, codes, later, Required, sleep, thrownCode } from "./helpers.ts";
 
 const realm = Realm.make();
 const peek = Source.peek;
 
 const passwordFields = {
-  password: Form.field(Required),
-  confirm: Form.field(Schema.String),
+  password: Form.field(Required, { initial: "" }),
+  confirm: Form.field(Schema.String, { initial: "" }),
 };
 
 class Passwords extends Form.Class({
@@ -21,9 +21,7 @@ class Passwords extends Form.Class({
         password === confirm ? undefined : { path: ["confirm"], issue: "mismatch" },
       ),
     ),
-}) {
-  readonly state = Form.state(this, { password: { initial: "" }, confirm: { initial: "" } });
-}
+}) {}
 
 describe("group", () => {
   test("a part's issues block the group's schema; its issues route to the path", () => {
@@ -44,8 +42,8 @@ describe("group", () => {
     class Range extends Form.Class({
       name: "range",
       fields: {
-        from: Form.field(Amount),
-        to: Form.field(Amount),
+        from: Form.field(Amount, { initial: "1" }),
+        to: Form.field(Amount, { initial: "3" }),
       },
       schema: (struct) =>
         struct.pipe(
@@ -54,12 +52,7 @@ describe("group", () => {
             encode: SchemaGetter.forbidden(() => "one way"),
           }),
         ),
-    }) {
-      readonly state = Form.state(this, {
-        from: { initial: "1" },
-        to: { initial: "3" },
-      });
-    }
+    }) {}
     expect(peek(Range.make(realm).$decoded)).toEqual(Result.succeed({ span: 2 }));
   });
 
@@ -67,7 +60,7 @@ describe("group", () => {
     class Unique extends Form.Class({
       name: "unique",
       fields: {
-        handle: Form.field(Schema.String),
+        handle: Form.field(Schema.String, { initial: "ada" }),
       },
       schema: (struct) =>
         struct.pipe(
@@ -80,11 +73,7 @@ describe("group", () => {
             encode: SchemaGetter.passthrough(),
           }),
         ),
-    }) {
-      readonly state = Form.state(this, {
-        handle: { initial: "ada" },
-      });
-    }
+    }) {}
     const form = Unique.make(realm);
     const release = Source.observe(form.$decoded);
     expect(peek(form.$isValidating)).toBe(true);
@@ -127,14 +116,13 @@ describe("group", () => {
     class Hidden extends Form.Class({
       name: "hidden",
       fields: {
-        a: Form.field(Schema.String, { optional: true }),
-        b: Form.field(Schema.String),
+        a: Form.field(Schema.String, { initial: "", optional: true }),
+        b: Form.field(Schema.String, { initial: "" }),
       },
       schema: (struct) => struct.check(Schema.makeFilter(() => ({ path: ["a"], issue: "x" }))),
     }) {
-      readonly state = Form.state(this, {
-        a: { initial: "", $isIncluded: Computed.make(this.realm, () => false) },
-        b: { initial: "" },
+      readonly rules = Form.rules(this, {
+        a: { $isIncluded: Computed.make(this.realm, () => false) },
       });
     }
     const form = Hidden.make(realm);
@@ -159,18 +147,16 @@ describe("group", () => {
     expect(peek(form.$isDirty)).toBe(false);
   });
 
-  test("a group declared once is used in two forms, its state typed against its parts", () => {
+  test("a group declared once is used in two forms, its rules typed against its parts", () => {
     const Address = Form.group(
       {
         fields: {
-          country: Form.field(Schema.Literals(["us", "fr"])),
-          state: Form.field(Required, { optional: true }),
+          country: Form.field(Schema.Literals(["us", "fr"]), { initial: "us" }),
+          state: Form.field(Required, { initial: "", optional: true }),
         },
       },
       (group) => ({
-        country: { initial: "us" },
         state: {
-          initial: "",
           $isIncluded: Computed.make(
             group.realm,
             (read) => read(group.fields.country.$value) === "us",
@@ -181,21 +167,14 @@ describe("group", () => {
     class Shipping extends Form.Class({
       name: "shipping",
       fields: { to: Address },
-    }) {
-      readonly state = Form.state(this, { to: {} });
-    }
+    }) {}
     class Billing extends Form.Class({
       name: "billing",
       fields: {
         address: Address,
-        sameAsShipping: Form.field(Schema.Boolean),
+        sameAsShipping: Form.field(Schema.Boolean, { initial: false }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        address: {},
-        sameAsShipping: { initial: false },
-      });
-    }
+    }) {}
     const shipping = Shipping.make(realm);
     const billing = Billing.make(realm);
     shipping.fields.to.fields.country.change("fr");
@@ -207,19 +186,17 @@ describe("group", () => {
 
   test("a group's change names an unknown part: it throws sorus-form/unknown-part", () => {
     const form = Passwords.make(realm);
-    expect(() => form.change({ nope: "x" } as never)).toThrow(/does not declare/);
+    expect(thrownCode(() => form.change({ nope: "x" } as never))).toBe("sorus-form/unknown-part");
   });
 
-  test("a state naming an undeclared part throws when the form is made", () => {
+  test("rules naming an undeclared part throw sorus-form/rule-unknown-part when the form is made", () => {
     class Broken extends Form.Class({
       name: "broken",
-      fields: { a: Form.field(Schema.String) },
+      fields: { a: Form.field(Schema.String, { initial: "" }) },
     }) {
-      readonly state = Form.state(this, { a: { initial: "" }, nope: {} } as never);
+      readonly rules = Form.rules(this, { a: {}, nope: {} } as never);
     }
-    expect(() => Broken.make(realm)).toThrow(
-      /Form.state states "nope", which the group does not declare/,
-    );
+    expect(thrownCode(() => Broken.make(realm))).toBe("sorus-form/rule-unknown-part");
   });
 });
 
@@ -228,14 +205,11 @@ describe("list", () => {
     name: "tags",
     fields: {
       tags: Form.list(Form.field(Required), {
+        initial: ["a", "b"],
         schema: (array) => array.check(Schema.isMaxLength(3, { issue: "too_many" })),
       }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      tags: { initial: ["a", "b"] },
-    });
-  }
+  }) {}
 
   test("keys follow items through moves; issues carry indexes", () => {
     const { tags } = Tags.make(realm).fields;
@@ -265,6 +239,10 @@ describe("list", () => {
     expect(() => tags.move(0, 3)).toThrow(/move got index 3/);
     expect(() => tags.swap(-1, 0)).toThrow(/swap got index -1/);
     expect(() => tags.remove(999)).toThrow(/names no item/);
+    expect(thrownCode(() => tags.insert(9, "z"))).toBe("sorus-form/index-out-of-range");
+    expect(thrownCode(() => tags.move(0, 3))).toBe("sorus-form/index-out-of-range");
+    expect(thrownCode(() => tags.swap(-1, 0))).toBe("sorus-form/index-out-of-range");
+    expect(thrownCode(() => tags.remove(999))).toBe("sorus-form/unknown-item");
   });
 
   test("a list's reset brings back removed items, and $initial is what reset returns to", () => {
@@ -283,31 +261,22 @@ describe("list", () => {
       name: "rows",
       fields: {
         rows: Form.list(
-          Form.group(
-            {
-              fields: {
-                id: Form.field(Schema.String),
-                label: Form.field(Schema.String),
-              },
+          Form.group({
+            fields: {
+              id: Form.field(Schema.String, { initial: "" }),
+              label: Form.field(Schema.String, { initial: "" }),
             },
-            () => ({
-              id: { initial: "" },
-              label: { initial: "" },
-            }),
-          ),
-          { key: (row) => row.id },
+          }),
+          {
+            initial: [
+              { id: "1", label: "one" },
+              { id: "2", label: "two" },
+            ],
+            key: (row) => row.id,
+          },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        rows: {
-          initial: [
-            { id: "1", label: "one" },
-            { id: "2", label: "two" },
-          ],
-        },
-      });
-    }
+    }) {}
     const { rows } = Rows.make(realm).fields;
     const second = peek(rows.$items)[1];
     rows.change([
@@ -329,25 +298,20 @@ describe("list", () => {
           Form.group(
             {
               fields: {
-                kind: Form.field(Schema.Literals(["market", "limit"])),
-                price: Form.field(Amount, { optional: true }),
+                kind: Form.field(Schema.Literals(["market", "limit"]), { initial: "market" }),
+                price: Form.field(Amount, { initial: "", optional: true }),
               },
             },
             ({ realm, fields }) => ({
-              kind: { initial: "market" },
               price: {
-                initial: "",
                 $isIncluded: Computed.make(realm, (read) => read(fields.kind.$value) === "limit"),
               },
             }),
           ),
+          { initial: [{ kind: "market", price: "" }] },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        legs: { initial: [{ kind: "market", price: "" }] },
-      });
-    }
+    }) {}
     const form = Legs.make(realm);
     expect(peek(form.$isValid)).toBe(true);
     form.fields.legs.add({ kind: "limit", price: "" });
@@ -371,11 +335,7 @@ describe("list", () => {
       fields: {
         prices: Form.list(Form.field(Schema.NumberFromString)),
       },
-    }) {
-      readonly state = Form.state(this, {
-        prices: { initial: [] },
-      });
-    }
+    }) {}
     const form = Prices.make(realm);
     form.reset(form.encode({ prices: [1, 2.5] }));
     expect(peek(form.fields.prices.$value)).toEqual(["1", "2.5"]);
@@ -386,13 +346,11 @@ describe("list", () => {
     class Handles extends Form.Class({
       name: "handles",
       fields: {
-        handles: Form.list(Form.field(later(2, "taken", (value) => value === "ada"))),
+        handles: Form.list(Form.field(later(2, "taken", (value) => value === "ada")), {
+          initial: ["ada", "grace"],
+        }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        handles: { initial: ["ada", "grace"] },
-      });
-    }
+    }) {}
     const form = Handles.make(realm);
     await Effect.runPromise(form.validate());
     expect(peek(form.$issues)).toEqual([{ path: ["handles", 0], code: "taken", params: {} }]);
@@ -403,11 +361,10 @@ describe("list", () => {
     class Basket extends Form.Class({
       name: "basket",
       dependencies: Form.dependencies<{ readonly $limit: Box<number> }>(),
-      fields: { items: Form.list(Form.field(Required)) },
+      fields: { items: Form.list(Form.field(Required), { initial: ["a"] }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         items: {
-          initial: ["a"],
           $issues: Computed.make(this.realm, (read) => {
             const items = read(this.fields.items.$output);
             return items !== undefined && items.length > read(this.dependencies.$limit)
@@ -417,7 +374,7 @@ describe("list", () => {
         },
       });
     }
-    const form = Basket.make(realm, { $limit });
+    const form = Basket.make(realm, {}, { $limit });
     form.fields.items.add("b");
     expect(peek(form.fields.items.$issue)).toBeUndefined();
     form.fields.items.add("c");

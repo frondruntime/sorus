@@ -12,19 +12,17 @@ class SignIn extends Form.Class({
   name: "sign-in",
   dependencies: Form.dependencies<{ readonly taken: ReadonlySet<string> }>(),
   fields: {
-    email: Form.field(Email),
-    password: Form.field(Required),
+    email: Form.field(Email, { initial: "" }),
+    password: Form.field(Required, { initial: "" }),
   },
 }) {
-  readonly state = Form.state(this, {
+  readonly rules = Form.rules(this, {
     email: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) => {
         const email = read(this.fields.email.$output);
         return email !== undefined && this.dependencies.taken.has(email) ? ["taken"] : [];
       }),
     },
-    password: { initial: "" },
   });
 
   /** A class body derives, as any class does. */
@@ -35,7 +33,7 @@ class SignIn extends Form.Class({
 
 describe("Form.Class", () => {
   test("make builds the parts from their declarations, in a realm, with the dependencies", () => {
-    const form = SignIn.make(realm, { taken: new Set() });
+    const form = SignIn.make(realm, {}, { taken: new Set() });
     expect(form).toBeInstanceOf(SignIn);
     expect(form.realm).toBe(realm);
     expect(form.name).toBe("sign-in");
@@ -46,7 +44,7 @@ describe("Form.Class", () => {
 
   test("submit counts, shows every issue, focuses the first, and fails with FormInvalidError", async () => {
     const focused: Array<string> = [];
-    const form = SignIn.make(realm, { taken: new Set(["a@b"]) });
+    const form = SignIn.make(realm, {}, { taken: new Set(["a@b"]) });
     Realm.untracked(realm, (read) => Form.bind(read, form.fields.email)).ref({
       focus: () => focused.push("email"),
     });
@@ -65,7 +63,7 @@ describe("Form.Class", () => {
   });
 
   test("submit answers the decoded value", async () => {
-    const form = SignIn.make(realm, { taken: new Set() });
+    const form = SignIn.make(realm, {}, { taken: new Set() });
     form.change({ email: "a@b", password: "secret" });
     expect(await Effect.runPromise(form.submit())).toEqual({ email: "a@b", password: "secret" });
     expect(peek(form.$submitCount)).toBe(1);
@@ -75,15 +73,13 @@ describe("Form.Class", () => {
     class Order extends Form.Class({
       name: "order",
       fields: {
-        price: Form.field(Schema.NumberFromString),
-        stop: Form.field(Schema.NumberFromString),
-        note: Form.field(Required),
+        price: Form.field(Schema.NumberFromString, { initial: "" }),
+        stop: Form.field(Schema.NumberFromString, { initial: "" }),
+        note: Form.field(Required, { initial: "" }),
       },
     }) {
-      readonly state = Form.state(this, {
-        price: { initial: "" },
+      readonly rules = Form.rules(this, {
         stop: {
-          initial: "",
           $issues: Computed.make(this.realm, (read) => {
             const price = read(this.fields.price.$output);
             const stop = read(this.fields.stop.$output);
@@ -92,7 +88,6 @@ describe("Form.Class", () => {
               : [];
           }),
         },
-        note: { initial: "" },
       });
     }
     const form = Order.make(realm);
@@ -109,28 +104,25 @@ describe("Form.Class", () => {
       name: "withdrawal",
       dependencies: Form.dependencies<{ readonly $locked: Box<boolean> }>(),
       fields: {
-        method: Form.field(Schema.Literals(["address", "email"])),
-        address: Form.field(Required, { optional: true }),
-        amount: Form.field(Schema.String),
+        method: Form.field(Schema.Literals(["address", "email"]), { initial: "address" }),
+        address: Form.field(Required, { initial: "", optional: true }),
+        amount: Form.field(Schema.String, { initial: "" }),
       },
     }) {
-      readonly state = Form.state(this, {
-        method: { initial: "address" },
+      readonly rules = Form.rules(this, {
         address: {
-          initial: "",
           $isIncluded: Computed.make(
             this.realm,
             (read) => read(this.fields.method.$value) === "address",
           ),
         },
         amount: {
-          initial: "",
           $isDisabled: this.dependencies.$locked,
           normalize: (_read, input) => input.replace(",", "."),
         },
       });
     }
-    const form = Withdrawal.make(realm, { $locked });
+    const form = Withdrawal.make(realm, {}, { $locked });
     expect(peek(form.fields.address.$issue)?.code).toBe("required");
     form.fields.method.change("email");
     expect(peek(form.fields.address.$issues)).toEqual([]);
@@ -143,18 +135,14 @@ describe("Form.Class", () => {
     expect(peek(form.fields.amount.$isDisabled)).toBe(true);
   });
 
-  test("an entry's initial starts a part once, as its baseline; a dependency moving later moves nothing", () => {
+  test("a start from make starts a part once, as its baseline; a dependency moving later moves nothing", () => {
     const $last = Box.make(realm, "67000.00");
     class Ticket extends Form.Class({
       name: "ticket",
       dependencies: Form.dependencies<{ readonly $last: Box<string> }>(),
       fields: { price: Form.field(Schema.String) },
-    }) {
-      readonly state = Form.state(this, {
-        price: { initial: Source.peek(this.dependencies.$last) },
-      });
-    }
-    const ticket = Ticket.make(realm, { $last });
+    }) {}
+    const ticket = Ticket.make(realm, { price: Source.peek($last) }, { $last });
     expect(peek(ticket.fields.price.$value)).toBe("67000.00");
     expect(peek(ticket.fields.price.$isDirty)).toBe(false);
     Realm.update(realm, (_read, write) => {
@@ -164,27 +152,25 @@ describe("Form.Class", () => {
     expect(peek(ticket.fields.price.$value)).toBe("67000.00");
   });
 
-  test("initial holds inputs: a decoded value's input is the field's encode", () => {
+  test("starts hold inputs: a decoded value's input is its schema's encode", () => {
     const Quantity = Form.NumberInput.check(Schema.isGreaterThan(0, { issue: "positive" }));
     class Edit extends Form.Class({
       name: "edit",
-      dependencies: Form.dependencies<{ readonly saved: { readonly quantity: number } }>(),
       fields: {
         quantity: Form.field(Quantity),
-        note: Form.field(Schema.String),
+        note: Form.field(Schema.String, { initial: "none" }),
         address: Form.group({
-          fields: { city: Form.field(Schema.String), zip: Form.field(Schema.String) },
+          fields: {
+            city: Form.field(Schema.String, { initial: "Oslo" }),
+            zip: Form.field(Schema.String, { initial: "0150" }),
+          },
         }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        quantity: { initial: this.fields.quantity.encode(this.dependencies.saved.quantity) },
-        note: { initial: "none" },
-        address: { fields: { city: { initial: "Oslo" }, zip: { initial: "0150" } } },
-      });
-    }
-    const form = Edit.make(realm, { saved: { quantity: 12.5 } });
+    }) {}
+    const saved = { quantity: 12.5 };
+    const form = Edit.make(realm, { quantity: Schema.encodeSync(Quantity)(saved.quantity) });
     expect(peek(form.fields.quantity.$value)).toBe("12.5");
+    expect(form.fields.quantity.encode(saved.quantity)).toBe("12.5");
     expect(peek(form.fields.note.$value)).toBe("none");
     expect(peek(form.fields.address.$value)).toEqual({ city: "Oslo", zip: "0150" });
     expect(peek(form.$isDirty)).toBe(false);
@@ -197,10 +183,11 @@ describe("Form.Class", () => {
     const focused: Array<string> = [];
     class Ticket extends Form.Class({
       name: "ticket",
-      fields: { amount: Form.field(Schema.String), note: Form.field(Schema.String) },
-    }) {
-      readonly state = Form.state(this, { amount: { initial: "5" }, note: { initial: "" } });
-    }
+      fields: {
+        amount: Form.field(Schema.String, { initial: "5" }),
+        note: Form.field(Schema.String, { initial: "" }),
+      },
+    }) {}
     const form = Ticket.make(realm);
     Realm.untracked(realm, (read) => Form.bind(read, form.fields.amount)).ref({
       focus: () => focused.push("amount"),
@@ -222,12 +209,10 @@ describe("Form.Class", () => {
       fields: {
         name: Form.field(
           later(5, "taken", () => false),
-          { debounce: "1 hour" },
+          { initial: "a", debounce: "1 hour" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, { name: { initial: "a" } });
-    }
+    }) {}
     const form = Debounced.make(realm);
     const done = Effect.runPromiseExit(form.submit());
     await sleep(1);
@@ -242,15 +227,10 @@ describe("Form.Class", () => {
     class Wizard extends Form.Class({
       name: "wizard",
       fields: {
-        account: Form.group({ fields: { email: Form.field(Email) } }),
-        profile: Form.group({ fields: { name: Form.field(Required) } }),
+        account: Form.group({ fields: { email: Form.field(Email, { initial: "" }) } }),
+        profile: Form.group({ fields: { name: Form.field(Required, { initial: "" }) } }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        account: { fields: { email: { initial: "" } } },
-        profile: { fields: { name: { initial: "" } } },
-      });
-    }
+    }) {}
     const form = Wizard.make(realm);
     const exit = await Effect.runPromiseExit(form.fields.account.reveal());
     expect(Exit.isFailure(exit)).toBe(true);
@@ -263,10 +243,10 @@ describe("Form.Class", () => {
   test("bind's id starts with the form's name and follows the path", () => {
     class Nested extends Form.Class({
       name: "nested",
-      fields: { inner: Form.group({ fields: { a: Form.field(Schema.String) } }) },
-    }) {
-      readonly state = Form.state(this, { inner: { fields: { a: { initial: "" } } } });
-    }
+      fields: {
+        inner: Form.group({ fields: { a: Form.field(Schema.String, { initial: "" }) } }),
+      },
+    }) {}
     const form = Nested.make(realm);
     const binding = Realm.untracked(realm, (read) => Form.bind(read, form.fields.inner.fields.a));
     expect(binding.id).toBe("nested-inner-a");
@@ -278,7 +258,7 @@ describe("Form.Class", () => {
 
 describe("in the realm", () => {
   test("changes inside one update land together: a watch runs once", () => {
-    const form = SignIn.make(realm, { taken: new Set() });
+    const form = SignIn.make(realm, {}, { taken: new Set() });
     using recording = record(realm, (read) => read(form.$value));
     Realm.update(realm, () => {
       form.fields.email.change("a@b");
@@ -289,7 +269,7 @@ describe("in the realm", () => {
   });
 
   test("an autorun follows a field's error", () => {
-    const form = SignIn.make(realm, { taken: new Set() });
+    const form = SignIn.make(realm, {}, { taken: new Set() });
     const seen: Array<string | undefined> = [];
     using _ = held(
       Realm.autorun(realm, (read) => {
@@ -303,7 +283,7 @@ describe("in the realm", () => {
   });
 
   test("a computed value derives from a form", () => {
-    const form = SignIn.make(realm, { taken: new Set() });
+    const form = SignIn.make(realm, {}, { taken: new Set() });
     const $ready = Computed.make(realm, (read) => read(form.$isValid) && read(form.$isDirty));
     expect(peek($ready)).toBe(false);
     form.change({ email: "a@b", password: "x" });
@@ -312,8 +292,8 @@ describe("in the realm", () => {
 
   test("two forms in two realms keep their own state", () => {
     const other = Realm.make();
-    const left = SignIn.make(realm, { taken: new Set() });
-    const right = SignIn.make(other, { taken: new Set() });
+    const left = SignIn.make(realm, {}, { taken: new Set() });
+    const right = SignIn.make(other, {}, { taken: new Set() });
     left.fields.email.change("a@b");
     expect(peek(right.fields.email.$value)).toBe("");
     expect(right.realm).toBe(other);
@@ -324,11 +304,12 @@ describe("in the realm", () => {
     class Handle extends Form.Class({
       name: "handle",
       fields: {
-        name: Form.field(later(1, "taken", () => true)),
+        name: Form.field(
+          later(1, "taken", () => true),
+          { initial: "a" },
+        ),
       },
-    }) {
-      readonly state = Form.state(this, { name: { initial: "a" } });
-    }
+    }) {}
     const form = Handle.make(local);
     await Effect.runPromise(form.validate());
     const release = Source.observe(form.$decoded);

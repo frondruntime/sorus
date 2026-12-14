@@ -48,15 +48,10 @@ const Required = Schema.String.check(Schema.isNonEmpty({ issue: "required" }));
 class SignIn extends Form.Class({
   name: "sign-in",
   fields: {
-    email: Form.field(Required),
-    password: Form.field(Required),
+    email: Form.field(Required, { initial: "" }),
+    password: Form.field(Required, { initial: "" }),
   },
-}) {
-  readonly state = Form.state(this, {
-    email: { initial: "" },
-    password: { initial: "" },
-  });
-}
+}) {}
 
 class Settings extends Form.Class({
   name: "settings",
@@ -64,11 +59,7 @@ class Settings extends Form.Class({
   fields: {
     theme: Form.field(Schema.String),
   },
-}) {
-  readonly state = Form.state(this, {
-    theme: { initial: "light" },
-  });
-}
+}) {}
 
 /** Types into a controlled input the way a user does: React reads the native value setter. */
 const type = (input: HTMLInputElement, value: string): void => {
@@ -110,7 +101,7 @@ describe("useForm", () => {
     const realm = Realm.make();
     const made: Array<FormInstance<unknown, unknown, unknown, unknown>> = [];
     const Host = () => {
-      const form = useForm(Settings, { locale: "de" });
+      const form = useForm(Settings, { theme: "light" }, { locale: "de" });
       made.push(form);
       const [, setTick] = useState(0);
       count("Host");
@@ -144,7 +135,7 @@ describe("useForm", () => {
     const Host = () => {
       const [locale, setLocale] = useState("de");
       const [, setTick] = useState(0);
-      const form = useForm(Settings, { locale });
+      const form = useForm(Settings, { theme: "light" }, { locale });
       made.push(form);
       return (
         <>
@@ -182,14 +173,57 @@ describe("useForm", () => {
     Realm.dispose(realm);
   });
 
+  test("a new start makes a new form; an equal start literal keeps it", async () => {
+    const realm = Realm.make();
+    class Address extends Form.Class({
+      name: "address",
+      fields: {
+        city: Form.field(Schema.String),
+        place: Form.group({ fields: { street: Form.field(Schema.String) } }),
+      },
+    }) {}
+    const made: Array<Address> = [];
+    const Host = () => {
+      const [city, setCity] = useState("Lisbon");
+      const [, setTick] = useState(0);
+      const form = useForm(Address, { city, place: { street: "Main" } });
+      made.push(form);
+      return (
+        <>
+          <button type="button" id="same" onClick={() => setTick((value) => value + 1)} />
+          <button type="button" id="next" onClick={() => setCity("Porto")} />
+        </>
+      );
+    };
+    const element = mount(
+      <RealmProvider realm={realm}>
+        <Host />
+      </RealmProvider>,
+    );
+    await tick();
+    const first = made.at(-1) as Address;
+    expect(peek(first.fields.city.$value)).toBe("Lisbon");
+    expect(peek(first.fields.place.fields.street.$value)).toBe("Main");
+    act(() => element.querySelector<HTMLButtonElement>("#same")?.click());
+    expect(made.at(-1)).toBe(first);
+    act(() => element.querySelector<HTMLButtonElement>("#next")?.click());
+    await tick();
+    const second = made.at(-1) as Address;
+    expect(second).not.toBe(first);
+    expect(peek(second.fields.city.$value)).toBe("Porto");
+    expect(Form.status(first)).toBe("disposed");
+    act(() => root?.unmount());
+    root = undefined;
+    await tick();
+    Realm.dispose(realm);
+  });
+
   test("a new Class with equal dependencies makes a form of that class", async () => {
     const realm = Realm.make();
     class SignInAgain extends Form.Class({
       name: "sign-in-again",
-      fields: { email: Form.field(Required) },
-    }) {
-      readonly state = Form.state(this, { email: { initial: "" } });
-    }
+      fields: { email: Form.field(Required, { initial: "" }) },
+    }) {}
     const made: Array<FormInstance<unknown, unknown, unknown, unknown>> = [];
     const Host = () => {
       const [second, setSecond] = useState(false);
@@ -279,7 +313,7 @@ describe("FormProvider and useFormContext", () => {
   test("finds the nearest form of the class, passing over others", () => {
     const realm = Realm.make();
     const signIn = SignIn.make(realm);
-    const settings = Settings.make(realm, { locale: "en" });
+    const settings = Settings.make(realm, { theme: "light" }, { locale: "en" });
     const found: Array<unknown> = [];
     const Reader = () => {
       found.push(useFormContext(SignIn), useFormContext(Settings));
@@ -505,28 +539,21 @@ describe("render counts", () => {
   const LineGroup = Form.group(
     {
       fields: {
-        sku: Form.field(Required),
-        note: Form.field(Schema.String),
+        sku: Form.field(Required, { initial: "" }),
+        note: Form.field(Schema.String, { initial: "" }),
       },
     },
-    () => ({
-      sku: { initial: "" },
-      note: { initial: "" },
-    }),
+    () => ({}),
   );
 
   class Invoice extends Form.Class({
     name: "invoice",
     fields: {
-      lines: Form.list(LineGroup),
-    },
-  }) {
-    readonly state = Form.state(this, {
-      lines: {
+      lines: Form.list(LineGroup, {
         initial: Array.from({ length: 50 }, (_, index) => ({ sku: `sku-${index}`, note: "" })),
-      },
-    });
-  }
+      }),
+    },
+  }) {}
 
   const Line = memo(function Line({
     index,
@@ -613,3 +640,17 @@ describe("hooks that read no state render for nothing the form does", () => {
     Realm.dispose(realm);
   });
 });
+
+// useForm takes what `make` takes after the realm, checked as `make` checks it.
+export const useFormTypes = () => {
+  // @ts-expect-error theme declares no start, and the dependencies are required
+  useForm(Settings);
+  // @ts-expect-error the dependencies are required
+  useForm(Settings, { theme: "light" });
+  // @ts-expect-error a field's start is its input
+  useForm(Settings, { theme: 1 }, { locale: "de" });
+  // @ts-expect-error other is not a part
+  useForm(SignIn, { other: "" });
+  const form: SignIn = useForm(SignIn);
+  return form;
+};

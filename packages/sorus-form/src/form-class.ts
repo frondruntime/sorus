@@ -1,26 +1,25 @@
 /**
  * `Form.Class` declares a form: a root group with a name, the dependencies
- * its state reads, and `submit`. It answers an abstract class: the body of
- * the class that extends it states every part in one required member.
+ * its rules read, and `submit`. The class that extends it holds the form's
+ * state, and `rules` when a part needs them; `make` is the one way to make
+ * it, and takes where the parts start.
  *
  * ```ts
  * class SignIn extends Form.Class({
  *   name: "app/sign-in",
  *   dependencies: Form.dependencies<{ readonly auth: Auth }>(),
- *   fields: { email: Form.field(Email), password: Form.field(Password) },
- * }) {
- *   readonly state = Form.state(this, {
- *     email: { initial: "" },
- *     password: { initial: "" },
- *   });
- * }
- * const form = SignIn.make(realm, { auth });
+ *   fields: {
+ *     email: Form.field(Email),
+ *     password: Form.field(Password, { initial: "" }),
+ *   },
+ * }) {}
+ * const form = SignIn.make(realm, { email: "" }, { auth });
  * const credentials = yield* form.submit();
  * ```
  *
  * The declaration is what each part is: its name, the dependencies' type,
- * its parts, and the form's `schema` and `show`. The body is state: boxes,
- * computed values, actions, and `state`. A type witness,
+ * its parts and their starts, and the form's `schema` and `show`. The body
+ * is state: boxes, computed values, actions, and `rules`. A type witness,
  * `Form.dependencies<D>()`, names the dependencies, so every type is
  * inferred in one call. Submitting answers the decoded value; what the
  * application does with it, and how long that takes, is the application's.
@@ -41,11 +40,15 @@ import {
   type DeclarationsFor,
   type DependenciesType,
   type DirtyRecord,
-  type Entries,
+  type Empty,
   type GroupDeclaration,
   type GroupDirty,
   type GroupOutput,
+  type NeedsRules,
+  type RequiredStarts,
+  type Rules,
   type Show,
+  type StartRecord,
   type StructFields,
   unknownKeys,
 } from "./declare.ts";
@@ -57,7 +60,14 @@ import {
   type PathIssue,
 } from "./issues.ts";
 import { Lifetime } from "./lifetime.ts";
-import { applyEntries, cell, GroupPart, verifyPlaced } from "./parts.ts";
+import {
+  applyEntries,
+  applyStarts,
+  cell,
+  GroupPart,
+  verifyPlaced,
+  verifyStarted,
+} from "./parts.ts";
 import type { Group, ResetOptions } from "./parts-types.ts";
 
 /** Options of `reject`. */
@@ -124,39 +134,66 @@ export interface Form<F, D, Output, Dirty = DirtyRecord<F>> extends Group<F, Out
   reject(issues: BareCode | Issue | ReadonlyArray<PathIssue>, options?: RejectOptions<F>): void;
 }
 
-type MakeArguments<D> = [D] extends [undefined] ? [] : [dependencies: D];
+/**
+ * The constructor's first parameter, which only `make` holds: `new` on a
+ * form class does not compile, and throws `sorus-form/made-by-new` for a
+ * caller with no types.
+ */
+export type Door = symbol & { readonly "~door": true };
+
+const door = Symbol("sorus-form/make") as unknown as Door;
 
 /**
- * The instance type of the class `Form.Class` answers. `state` is abstract:
- * a class that extends it states every part with
- * `readonly state = Form.state(this, { ... })`, or does not compile.
+ * What `make` takes besides the realm: the starts, then the dependencies a
+ * form names. A form with no dependencies whose every part has a start
+ * takes none.
  */
-export declare abstract class FormBase<F, D, Output, Dirty> {
-  /** One entry per part of the declaration, no more, no fewer. */
-  abstract readonly state: Entries<F>;
-  /** Carries the state's type, so `Form.state` reads it from the form and infers nothing from its entries. */
-  readonly "~state"?: Entries<F>;
+export type MakeArguments<F, D, W = Empty> = [D] extends [undefined]
+  ? [RequiredStarts<F, W>] extends [never]
+    ? [start?: StartRecord<F, W>]
+    : [start: StartRecord<F, W>]
+  : [start: StartRecord<F, W>, dependencies: D];
+
+/** The rules the class body states, whose `$initial` fields `make` takes no start for. */
+export type Followed<Self> = Self extends { readonly rules: infer R } ? R : Empty;
+
+/** A form with a part that must have rules has the member that gives them. */
+export type HasRules<F, Self> = [NeedsRules<F>] extends [never]
+  ? unknown
+  : Self extends { readonly rules: object }
+    ? unknown
+    : "sorus-form: a part of this form must have rules, so its body needs `readonly rules = Form.rules(this, { ... })`";
+
+/** The instance type of the class `Form.Class` answers. */
+export interface FormBase<F, D, Output, Dirty> extends Form<F, D, Output, Dirty> {
+  /** Carries the rules' type, so `Form.rules` reads it from the form. */
+  readonly "~rules"?: Rules<F>;
   /** Carries the form's type parameters for `FormInstance`. */
   readonly "~form"?: Form<F, D, Output, Dirty>;
 }
-export interface FormBase<F, D, Output, Dirty> extends Form<F, D, Output, Dirty> {}
 
-/** The class `Form.Class` answers: abstract, so a subclass states the form; `make` makes the subclass. */
-export type FormClass<F, D, Output, Dirty = DirtyRecord<F>> = (abstract new (
+/** The class `Form.Class` answers: `make` makes the subclass it is called on. */
+export type FormClass<F, D, Output, Dirty = DirtyRecord<F>> = (new (
+  door: Door,
   realm: Realm,
-  ...dependencies: MakeArguments<D>
+  start: unknown,
+  dependencies: D,
 ) => FormBase<F, D, Output, Dirty>) & {
   /**
-   * Makes the form in a realm. Called on a subclass, it makes the subclass;
-   * throws `sorus-form/state-missing` when the class states no `state`.
+   * Makes the form in a realm, where the parts start. Called on a subclass,
+   * it makes the subclass. Every start is written before the class body
+   * runs, so a member reads every part's value from its first line.
    */
   make<Self>(
-    this: new (
+    this: (new (
+      door: Door,
       realm: Realm,
-      ...dependencies: MakeArguments<D>
-    ) => Self,
+      start: unknown,
+      dependencies: D,
+    ) => Self) &
+      HasRules<F, Self>,
     realm: Realm,
-    ...dependencies: MakeArguments<D>
+    ...rest: MakeArguments<F, D, Followed<Self>>
   ): Self;
 };
 
@@ -181,46 +218,42 @@ type ClassFunction = <
   declaration: ClassShape<F, D, S>,
 ) => FormClass<F, D, GroupOutput<F, S>, GroupDirty<F, S>>;
 
-/** The run-time members `Form.dispose`, `Form.status`, and `Form.state` reach. */
+/** The run-time members `Form.dispose`, `Form.status`, and `Form.rules` reach. */
 export interface FormRoot {
   readonly realm: Realm;
   readonly lifetime: Lifetime;
-  /** `Form.state` ran. */
-  "~stated": boolean;
+  readonly name: string;
+  /** `Form.rules` ran, or `make` gave the form none. */
+  "~ruled": boolean;
 }
 
 const classKeys = ["name", "dependencies", "fields", "schema", "show"] as const;
 
-/** Throws when a form made by `make` has no `state`. */
-const stateMissing = (name: string): SorusUsageError =>
-  new SorusUsageError(
-    "sorus-form/state-missing",
-    `sorus-form: the form "${name}" was made with no state; its class body states every part with \`readonly state = Form.state(this, { ... })\``,
-  );
-
 /**
- * Applies a form's entries, once, in one update: each field's `initial` is
- * written as its baseline, and each part reads its `$` values from then on.
+ * Applies a form's rules, once, in one update: each part reads its `$`
+ * values from then on. Then every field has a start, or it throws
+ * `sorus-form/start-missing`.
  */
-export const applyState = (form: unknown, entries: unknown): void => {
+export const applyRules = (form: unknown, entries: unknown): void => {
   const root = form as GroupPart & FormRoot;
-  if (!(root instanceof GroupPart) || !("~stated" in root)) {
+  if (!(root instanceof GroupPart) || !("~ruled" in root)) {
     throw new SorusUsageError(
-      "sorus-form/state-missing",
-      "sorus-form: Form.state takes the form it states, `this` in a class that extends Form.Class",
+      "sorus-form/rules-outside",
+      "sorus-form: Form.rules takes the form it rules, `this` in the body of a class that extends Form.Class",
     );
   }
-  if (root["~stated"]) {
+  if (root["~ruled"]) {
     throw new SorusUsageError(
-      "sorus-form/state-twice",
-      "sorus-form: Form.state ran twice for one form; a form is stated once, by `readonly state` in its class body",
+      "sorus-form/rules-twice",
+      `sorus-form: the form "${root.name}" got its rules twice; a form's rules are stated once, by \`readonly rules = Form.rules(this, { ... })\` in its class body`,
     );
   }
+  root["~ruled"] = true;
   Realm.update(root.realm, (read, write) => {
-    applyEntries(read, write, root, entries, "Form.state");
+    applyEntries(read, write, root, entries, "Form.rules");
+    verifyStarted(read, root, "");
     return undefined;
   });
-  root["~stated"] = true;
   verifyPlaced(root.scope, root);
 };
 
@@ -236,7 +269,7 @@ export const Class: ClassFunction = ((
   if (rest.length > 0) {
     throw new SorusUsageError(
       "sorus-form/unknown-key",
-      "sorus-form: Form.Class takes one argument, the declaration; what a part reads from state is its entry in Form.state",
+      "sorus-form: Form.Class takes one argument, the declaration; what a part reads from state is its entry in Form.rules, in the class body",
     );
   }
   const { name, fields } = shape;
@@ -250,28 +283,38 @@ export const Class: ClassFunction = ((
   return class FormClass extends GroupPart {
     static make(
       this: new (
+        door: Door,
         realm: Realm,
+        start: unknown,
         dependencies: unknown,
       ) => unknown,
       realm: Realm,
+      start?: unknown,
       dependencies?: unknown,
     ) {
       // `this` is the subclass the application declared, with its own members.
       // biome-ignore lint/complexity/noThisInStatic: make builds the subclass it is called on.
-      const form = new this(realm, dependencies) as FormRoot;
-      if (!form["~stated"]) {
-        throw stateMissing(name);
+      const form = new this(door, realm, start, dependencies) as FormRoot;
+      // A body with no `rules`: every part gets none.
+      if (!form["~ruled"]) {
+        applyRules(form, {});
       }
       return form;
     }
 
-    "~stated" = false;
+    "~ruled" = false;
     readonly name: string;
     readonly dependencies: unknown;
     readonly $submitOutcome: Computed<SubmitOutcome | undefined>;
     private readonly outcomeBox: Box<SubmitOutcome | undefined>;
 
-    constructor(realm: Realm, dependencies?: unknown) {
+    constructor(given: unknown, realm: Realm, start?: unknown, dependencies?: unknown) {
+      if (given !== door) {
+        throw new SorusUsageError(
+          "sorus-form/made-by-new",
+          `sorus-form: the form "${name}" was made with new; a form is made by its class's make, \`Class.make(realm, start, dependencies)\``,
+        );
+      }
       super(realm, declaration, name, {
         lifetime: new Lifetime(),
         dependencies,
@@ -284,8 +327,13 @@ export const Class: ClassFunction = ((
       this.outcomeBox = cell<SubmitOutcome | undefined>(realm, undefined);
       const outcome = this.outcomeBox;
       this.$submitOutcome = Computed.make(realm, (read) => read(outcome));
-      Realm.update(realm, (_read, write) => {
+      // The starts land here, before the subclass's members are made, so
+      // every member reads every part's value from its first line.
+      Realm.update(realm, (read, write) => {
         this.installRules(write);
+        if (start !== undefined) {
+          applyStarts(read, write, this, start, "");
+        }
         return undefined;
       });
     }

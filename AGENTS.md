@@ -42,7 +42,7 @@ Frond and imports nothing from it.
   and `RealmProvider`.
 - `packages/sorus-form`: forms, an alpha on its own version line
   (`0.1.0-alpha.x`, the `next` dist-tag, ruling 86). `src/declare.ts` the
-  declarations and their types, `src/state.ts` `Form.state` and
+  declarations and their types, `src/state.ts` `Form.rules` and
   `Form.checkEffect`, `src/decoding.ts` the runner behind decoding and
   Effect checks, `src/lifetime.ts` what `Form.dispose` interrupts,
   `src/parts.ts` the field, group, and list at run time,

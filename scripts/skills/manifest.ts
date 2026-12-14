@@ -386,16 +386,16 @@ export const skills: ReadonlyArray<Skill> = [
     name: "sorus-forms",
     title: "Forms on Sorus",
     description:
-      "Use when building a form on Sorus with @frondruntime/sorus-form (alpha): Form.Class, Form.state, fields, groups, lists, issue codes, validation, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state.",
+      "Use when building a form on Sorus with @frondruntime/sorus-form (alpha), built on Effect: Form.Class, make, Form.rules, fields, groups, lists, issue codes, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state.",
     claim:
-      "Declares a form whose schemas are its validation, states every part in the class body, shows its issues, and submits it, through `@frondruntime/sorus-form` and `@frondruntime/sorus-form-react`.",
+      "Declares a form whose schemas are its validation, makes it from its start, gives its parts rules in the class body, shows its issues, and submits it, through `@frondruntime/sorus-form` and `@frondruntime/sorus-form-react`.",
     hub: [{ rule: 13 }],
     references: [
       {
         file: "forms.md",
         page: "forms/forms.md",
         sections: ["", "Example", "Rules"],
-        when: "declaring a form, its state, its checks, its issue codes, and its submit",
+        when: "declaring a form, its starts, its rules, its checks, its issue codes, and its submit",
       },
       {
         file: "forms-react.md",
@@ -407,7 +407,7 @@ export const skills: ReadonlyArray<Skill> = [
     neighbors: [
       {
         skill: "sorus-state",
-        when: "the realm a form lives in, and state outside the form that its entries read",
+        when: "the realm a form lives in, and state outside the form that its rules read",
       },
       {
         skill: "sorus-react-components",

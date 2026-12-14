@@ -1,39 +1,35 @@
 /**
- * `Form.state`, the body's one required member, and `Form.checkEffect`, the
- * one check that reaches a service. A form's body states every part of its
- * declaration in one map: where each field starts, and what each part reads
- * from state, as computed values under `$` keys.
+ * `Form.rules`, what a form's parts read from state, and
+ * `Form.checkEffect`, the one check that reaches a service. A form's body
+ * states its parts' rules in one map, as computed values under `$` keys.
  */
 
 import { Computed, type Realm, SorusUsageError } from "@frondruntime/sorus";
 import { type Duration, Effect } from "effect";
-import type { Issues } from "./declare.ts";
+import type { Exact, Issues } from "./declare.ts";
 import { Runner } from "./decoding.ts";
-import { applyState } from "./form-class.ts";
+import { applyRules } from "./form-class.ts";
 import { type AnyIssue, issueOf, sameIssue } from "./issues.ts";
 import { type Base, cell, checkEffects, issuesAnswer } from "./parts.ts";
 import type { Field } from "./parts-types.ts";
 
 /**
- * States every part of a form: `readonly state = Form.state(this, { ... })`
- * in the class body. One entry per part, no more, no fewer. A field's entry
- * says where it starts, `initial` (an input, written once as the baseline) or
- * `$initial` (a computed value the baseline follows until the user changes
- * the field); a list's holds `initial`; a group its holder states holds
- * `fields`. `$issues`, `$isDisabled`, and `$isIncluded` take computed values;
- * `normalize` is a field's one function. Runs once, in one update, and
- * answers its entries, so a test reads a part's own answer:
- * `form.state.price.$issues`.
- *
- * The form carries its state's type, so nothing is inferred from `state`:
- * a literal in `initial` keeps its type, and a key the form does not declare
- * does not compile.
+ * Rules a form's parts: `readonly rules = Form.rules(this, { ... })` in the
+ * class body, needed only when a part must have rules (an optional part
+ * says when it is included). An entry for any part, none for the rest:
+ * `$issues`, `$isDisabled`, and `$isIncluded` take computed values; a
+ * field's `$initial`, a computed value its baseline follows until the user
+ * changes it, so `make` takes no start for it; `normalize` is a field's one
+ * function; a group its holder rules takes its parts' rules under `fields`.
+ * The rules may read any member of the body above them, private ones too.
+ * Runs once, in one update, and answers its entries, so a test reads a
+ * part's own rule: `form.rules.price.$issues`.
  */
-export const state = <State>(
-  form: { readonly realm: Realm; readonly "~state"?: State },
-  entries: NoInfer<State>,
-): State => {
-  applyState(form, entries);
+export const rules = <R, const Given extends NoInfer<R>>(
+  form: { readonly realm: Realm; readonly "~rules"?: R },
+  entries: Given & Exact<Given, R>,
+): Given => {
+  applyRules(form, entries);
   return entries;
 };
 
@@ -48,7 +44,7 @@ const sameIssueList = (left: ReadonlyArray<AnyIssue>, right: ReadonlyArray<AnyIs
  * interrupted by a newer input, and counted in `$isValidating`; it does not
  * run while `$output` reads `undefined`. A run that fails or dies goes to
  * the realm's `onError` and stores `sorus-form/unknown`, so submit stops.
- * Placed anywhere else, or made after the form's state ran, it throws
+ * Placed anywhere else, or made after the form's rules ran, it throws
  * `sorus-form/check-effect-unplaced`.
  */
 export const checkEffect = <Value, Output>(
@@ -63,7 +59,7 @@ export const checkEffect = <Value, Output>(
   if (part.hasEntry()) {
     throw new SorusUsageError(
       "sorus-form/check-effect-unplaced",
-      "sorus-form: Form.checkEffect was made for a field its state already stated; make it in the field's entry, as its $issues",
+      "sorus-form: Form.checkEffect was made for a field whose rules already ran; make it in the field's rules, as its $issues",
     );
   }
   const realm = part.realm;

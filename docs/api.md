@@ -1069,7 +1069,7 @@ there too.
       measure is Hermes: no hot path more than 5% slower than `main`, and
       memory no worse (the owner, 2026-11-25).
       - One exception: a box with a live `Source.onObserved` hook takes
-        2,390 bytes on Hermes against 2,277 on 0.3.2, 112 more. The
+        2,390 bytes on Hermes against 2,277 on `5fa86bfc`, 112 more. The
         list that gives a hook registered twice one removal costs 91, and
         the hook field a cell gains after it is made costs 41. A cell with
         no hook takes 157 bytes against 181 (the owner, 2026-12-13).
@@ -1638,6 +1638,9 @@ there too.
     The caller declares it by passing the source (ruling 71, test 6).
     Only a watch with a single fixed, current input skips selection.
     Deferred and immediate delivery keep their existing scheduling paths.
+
+88. **A field declares its start, `make` is the only door, and rules hold
+    only rules** (2026-12-14). See ruling 66.
 
 ## Build slices
 

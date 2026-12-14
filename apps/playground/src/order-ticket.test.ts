@@ -17,7 +17,7 @@ const peek = Source.peek;
 
 const make = (options: Parameters<typeof makeExchange>[1] = {}) => {
   const exchange = makeExchange(realm, options);
-  const ticket = OrderTicket.make(realm, exchange);
+  const ticket = OrderTicket.for(realm, exchange);
   return { exchange, ticket, fields: ticket.fields };
 };
 
@@ -265,7 +265,7 @@ describe("placing", () => {
 
   test("a rejection lands on the field it names, shows at once, and goes on the next change", async () => {
     const exchange = makeExchange(realm);
-    const ticket = OrderTicket.make(realm, {
+    const ticket = OrderTicket.for(realm, {
       ...exchange,
       // The price moves between the ticket's check and the fill.
       placeOrder: (request) =>

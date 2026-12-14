@@ -74,7 +74,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Model` | `Model.Class` | `Model.Schema`, `Model.boxField`, `Model.collectionField`, `Model.context`, `Model.decode`, `Model.restore` | `start`, `effect/classes` |
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
-| `Form`, from `@frondruntime/sorus-form` (alpha, rule 13; needs Effect) | `Form.Class`, `Form.state`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
+| `Form`, from `@frondruntime/sorus-form` (alpha, rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | Hold writes until asynchronous work ends, or show them early | `Stage.make`, `Stage.apply`, `{ visible: true }` | `sorus-stages-and-live-data` |
 | Load a request's answer, or a feed while it is observed | `Computed.fromPromise`, `Source.onObserved`, `Program.fromStream` | `sorus-stages-and-live-data` |
 | Save, restore, undo, or log every write | `read.snapshot`, `write.restore`, `Realm.onUpdate`, `write.revert` | `sorus-saving-and-history` |
-| Build a form: fields, validation, errors, submit | `Form.Class`, `Form.state`, `useField`, `useSubmit` | `sorus-forms` |
+| Build a form: fields, validation, errors, submit | `Form.Class`, `Form.rules`, `useField`, `useSubmit` | `sorus-forms` |
 | Test code on Sorus, or trace an error | `testRealm`, `record`, `isSorusError` | `sorus-testing-and-errors` |
 | Move code from MobX | the table under "MobX habits that do not carry over" | `sorus-from-mobx` |
 

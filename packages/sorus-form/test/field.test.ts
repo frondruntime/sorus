@@ -13,13 +13,9 @@ describe("field", () => {
     class Name extends Form.Class({
       name: "name",
       fields: {
-        name: Form.field(Schema.String, { empty: "" }),
+        name: Form.field(Schema.String, { initial: "Ada", empty: "" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "Ada" },
-      });
-    }
+    }) {}
     const { name } = Name.make(realm).fields;
     expect(peek(name.$isDirty)).toBe(false);
     name.change("Grace");
@@ -43,13 +39,11 @@ describe("field", () => {
     class Point extends Form.Class({
       name: "point",
       fields: {
-        at: Form.field(Schema.Struct({ x: Schema.Number, y: Schema.Number })),
+        at: Form.field(Schema.Struct({ x: Schema.Number, y: Schema.Number }), {
+          initial: { x: 1, y: 2 },
+        }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        at: { initial: { x: 1, y: 2 } },
-      });
-    }
+    }) {}
     const { at } = Point.make(realm).fields;
     at.change({ x: 3, y: 2 });
     expect(peek(at.$isDirty)).toBe(true);
@@ -62,13 +56,9 @@ describe("field", () => {
     class Order extends Form.Class({
       name: "order",
       fields: {
-        amount: Form.field(Amount),
+        amount: Form.field(Amount, { initial: "abc" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        amount: { initial: "abc" },
-      });
-    }
+    }) {}
     const { amount } = Order.make(realm).fields;
     expect(codes(peek(amount.$issues))).toEqual(["amount_invalid"]);
     amount.change("-1");
@@ -87,13 +77,10 @@ describe("field", () => {
             Schema.isMinLength(3, { issue: "short" }),
             Schema.isPattern(/^\d+$/, { issue: "digits" }),
           ),
+          { initial: "a" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        code: { initial: "a" },
-      });
-    }
+    }) {}
     expect(codes(peek(Code.make(realm).fields.code.$issues))).toEqual(["short", "digits"]);
   });
 
@@ -103,13 +90,9 @@ describe("field", () => {
     class Bare extends Form.Class({
       name: "bare",
       fields: {
-        name: Form.field(Schema.String.check(Schema.isMinLength(3))),
+        name: Form.field(Schema.String.check(Schema.isMinLength(3)), { initial: "" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "" },
-      });
-    }
+    }) {}
     const { name } = Bare.make(local).fields;
     expect(peek(name.$issues)).toEqual([
       { path: [], code: "effect/schema/isMinLength", params: { minLength: 3 } },
@@ -125,13 +108,10 @@ describe("field", () => {
       fields: {
         name: Form.field(
           Schema.String.check(Schema.makeFilter((value: string) => value.length > 0)),
+          { initial: "" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "" },
-      });
-    }
+    }) {}
     const { name } = Bare.make(local).fields;
     expect(peek(name.$issues)).toEqual([{ path: [], code: "sorus-form/unknown", params: {} }]);
     expect(errors.map((error) => (error as { code: string }).code)).toEqual([
@@ -143,15 +123,12 @@ describe("field", () => {
     class Kinds extends Form.Class({
       name: "kinds",
       fields: {
-        amount: Form.field(Schema.FiniteFromString),
-        country: Form.field(Schema.Literals(["us", "fr"]) as Schema.Codec<"us" | "fr", string>),
+        amount: Form.field(Schema.FiniteFromString, { initial: "abc" }),
+        country: Form.field(Schema.Literals(["us", "fr"]) as Schema.Codec<"us" | "fr", string>, {
+          initial: "de",
+        }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        amount: { initial: "abc" },
-        country: { initial: "de" },
-      });
-    }
+    }) {}
     const { amount, country } = Kinds.make(realm).fields;
     expect(peek(amount.$issue)).toEqual({ code: "effect/schema/isFinite", params: {} });
     expect(peek(country.$issue)).toEqual({
@@ -164,13 +141,11 @@ describe("field", () => {
     class Short extends Form.Class({
       name: "short",
       fields: {
-        name: Form.field(Schema.String.check(Schema.isMinLength(3, { issue: "too_short" }))),
+        name: Form.field(Schema.String.check(Schema.isMinLength(3, { issue: "too_short" })), {
+          initial: "",
+        }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "" },
-      });
-    }
+    }) {}
     const { name } = Short.make(realm).fields;
     const first = peek(name.$issues);
     const issue = peek(name.$issue);
@@ -180,16 +155,15 @@ describe("field", () => {
     expect(issue).toEqual({ code: "too_short", params: { minLength: 3 } });
   });
 
-  test("an entry's issues read outside state, and follow it when it changes", () => {
+  test("a rule's issues read outside the field, and follow it when it changes", () => {
     const $balance = Box.make(realm, 10);
     class Withdraw extends Form.Class({
       name: "withdraw",
       dependencies: Form.dependencies<{ readonly $balance: Box<number> }>(),
-      fields: { amount: Form.field(Amount) },
+      fields: { amount: Form.field(Amount, { initial: "20" }) },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         amount: {
-          initial: "20",
           $issues: Computed.make(this.realm, (read) => {
             const amount = read(this.fields.amount.$output);
             return amount !== undefined && amount > read(this.dependencies.$balance)
@@ -199,7 +173,7 @@ describe("field", () => {
         },
       });
     }
-    const { amount } = Withdraw.make(realm, { $balance }).fields;
+    const { amount } = Withdraw.make(realm, {}, { $balance }).fields;
     expect(peek(amount.$issue)?.code).toBe("insufficient_balance");
     Realm.update(realm, (_read, write) => {
       write($balance, 50);
@@ -208,22 +182,23 @@ describe("field", () => {
     expect(peek(amount.$isValid)).toBe(true);
   });
 
-  test("an entry's normalize runs on every change, with read, in place of the declaration's", () => {
+  test("a rule's normalize runs on every change, with read, in place of the declaration's", () => {
     const $upper = Box.make(realm, true);
     class Code extends Form.Class({
       name: "code",
       dependencies: Form.dependencies<{ readonly $upper: Box<boolean> }>(),
-      fields: { code: Form.field(Schema.String, { normalize: (input) => input.trim() }) },
+      fields: {
+        code: Form.field(Schema.String, { initial: "", normalize: (input) => input.trim() }),
+      },
     }) {
-      readonly state = Form.state(this, {
+      readonly rules = Form.rules(this, {
         code: {
-          initial: "",
           normalize: (read, input) =>
             read(this.dependencies.$upper) ? input.toUpperCase() : input,
         },
       });
     }
-    const { code } = Code.make(realm, { $upper }).fields;
+    const { code } = Code.make(realm, {}, { $upper }).fields;
     code.change("abc");
     expect(peek(code.$value)).toBe("ABC");
     Realm.update(realm, (_read, write) => {
@@ -239,14 +214,15 @@ describe("field", () => {
   test("an excluded field has no issues and no decoded value; disabled is inherited", () => {
     const $on = Box.make(realm, false);
     const $locked = Box.make(realm, true);
-    const Note = Form.group({ fields: { note: Form.field(Required, { optional: true }) } }, () => ({
-      note: { initial: "", $isIncluded: $on },
-    }));
+    const Note = Form.group(
+      { fields: { note: Form.field(Required, { initial: "", optional: true }) } },
+      () => ({ note: { $isIncluded: $on } }),
+    );
     class Notes extends Form.Class({
       name: "notes",
       fields: { box: Note },
     }) {
-      readonly state = Form.state(this, { box: { $isDisabled: $locked } });
+      readonly rules = Form.rules(this, { box: { $isDisabled: $locked } });
     }
     const form = Notes.make(realm);
     const { note } = form.fields.box.fields;
@@ -265,13 +241,9 @@ describe("field", () => {
     class SignUp extends Form.Class({
       name: "sign-up",
       fields: {
-        email: Form.field(Email),
+        email: Form.field(Email, { initial: "a@b" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        email: { initial: "a@b" },
-      });
-    }
+    }) {}
     const { email } = SignUp.make(realm).fields;
     email.reject("taken");
     expect(peek(email.$issue)?.code).toBe("taken");
@@ -287,13 +259,9 @@ describe("field", () => {
     class SignUp extends Form.Class({
       name: "sign-up",
       fields: {
-        email: Form.field(Email),
+        email: Form.field(Email, { initial: "" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        email: { initial: "" },
-      });
-    }
+    }) {}
     const { email } = SignUp.make(realm).fields;
     expect(peek(email.$error)).toBeUndefined();
     email.showErrors(true);
@@ -329,13 +297,9 @@ describe("field", () => {
     class Live extends Form.Class({
       name: "live",
       fields: {
-        email: Form.field(Email, { show: ({ changed }) => changed > 0 }),
+        email: Form.field(Email, { initial: "", show: ({ changed }) => changed > 0 }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        email: { initial: "" },
-      });
-    }
+    }) {}
     const { email } = Live.make(realm).fields;
     expect(peek(email.$error)).toBeUndefined();
     email.change("x");
@@ -346,13 +310,9 @@ describe("field", () => {
     class Name extends Form.Class({
       name: "name",
       fields: {
-        name: Form.field(Required, { empty: "" }),
+        name: Form.field(Required, { initial: "a", empty: "" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Name.make(realm).fields;
     name.showErrors(true);
     name.clear();
@@ -364,15 +324,10 @@ describe("field", () => {
     class Profile extends Form.Class({
       name: "profile",
       fields: {
-        name: Form.field(Schema.String),
-        city: Form.field(Schema.String),
+        name: Form.field(Schema.String, { initial: "Ada" }),
+        city: Form.field(Schema.String, { initial: "London" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "Ada" },
-        city: { initial: "London" },
-      });
-    }
+    }) {}
     const form = Profile.make(realm);
     form.fields.name.change("Grace");
     form.reset({ name: "Augusta", city: "Paris" }, { keepDirty: true });
@@ -386,13 +341,9 @@ describe("field", () => {
     class Order extends Form.Class({
       name: "order",
       fields: {
-        amount: Form.field(Schema.NumberFromString),
+        amount: Form.field(Schema.NumberFromString, { initial: "" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        amount: { initial: "" },
-      });
-    }
+    }) {}
     const form = Order.make(realm);
     expect(form.fields.amount.encode(12.5)).toBe("12.5");
     form.reset(form.encode({ amount: 3 }));
@@ -408,14 +359,10 @@ describe("effectful decoding", () => {
       fields: {
         name: Form.field(
           later(5, "taken", (value) => value === "ada"),
-          { debounce: "10 millis" },
+          { initial: "ada", debounce: "10 millis" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "ada" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(realm).fields;
     const release = Source.observe(name.$decoded);
     expect(peek(name.$isValidating)).toBe(true);
@@ -446,13 +393,10 @@ describe("effectful decoding", () => {
               encode: SchemaGetter.passthrough(),
             }),
           ),
+          { initial: "a" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(realm).fields;
     await sleep(10);
     // The synchronous attempt starts the run once and interrupts it at its first async step.
@@ -479,13 +423,10 @@ describe("effectful decoding", () => {
               encode: SchemaGetter.passthrough(),
             }),
           ),
+          { initial: "a" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(realm).fields;
     const release = Source.observe(name.$decoded);
     name.change("b");
@@ -511,13 +452,10 @@ describe("effectful decoding", () => {
               encode: SchemaGetter.passthrough(),
             }),
           ),
+          { initial: "a" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(local).fields;
     const release = Source.observe(name.$decoded);
     await sleep(20);
@@ -542,15 +480,11 @@ describe("effectful decoding", () => {
               encode: SchemaGetter.passthrough(),
             }),
           ),
+          { initial: "a" },
         ),
-        note: Form.field(Schema.String),
+        note: Form.field(Schema.String, { initial: "b" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-        note: { initial: "b" },
-      });
-    }
+    }) {}
     const form = Handle.make(local);
     const release = Source.observe(form.$decoded);
     await sleep(20);
@@ -575,13 +509,10 @@ describe("effectful decoding", () => {
               encode: SchemaGetter.passthrough(),
             }),
           ),
+          { initial: "a" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(local).fields;
     expect(peek(name.$decoded)).toEqual(Result.fail([]));
     expect(peek(name.$isValid)).toBe(false);
@@ -591,10 +522,8 @@ describe("effectful decoding", () => {
   test("initial: undefined starts a field whose input takes undefined", () => {
     class Note extends Form.Class({
       name: "note",
-      fields: { note: Form.field(Schema.UndefinedOr(Schema.String)) },
-    }) {
-      readonly state = Form.state(this, { note: { initial: undefined } });
-    }
+      fields: { note: Form.field(Schema.UndefinedOr(Schema.String), { initial: undefined }) },
+    }) {}
     const { note } = Note.make(realm).fields;
     expect(peek(note.$value)).toBeUndefined();
     expect(peek(note.$decoded)).toEqual(Result.succeed(undefined));
@@ -606,14 +535,10 @@ describe("effectful decoding", () => {
       fields: {
         name: Form.field(
           later(1, "taken", () => true),
-          { debounce: "1 hour" },
+          { initial: "ada", debounce: "1 hour" },
         ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "ada" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(realm).fields;
     await Effect.runPromise(name.validate());
     expect(peek(name.$issue)?.code).toBe("taken");
@@ -653,13 +578,10 @@ describe("effectful decoding", () => {
                 encode: SchemaGetter.passthrough(),
               }),
             ),
+            { initial: "a" },
           ),
         },
-      }) {
-        readonly state = Form.state(this, {
-          name: { initial: "a" },
-        });
-      }
+      }) {}
       return { counts, Handle };
     };
 
@@ -712,13 +634,12 @@ describe("effectful decoding", () => {
     class Handle extends Form.Class({
       name: "handle",
       fields: {
-        name: Form.field(later(5, "taken", () => true)),
+        name: Form.field(
+          later(5, "taken", () => true),
+          { initial: "a" },
+        ),
       },
-    }) {
-      readonly state = Form.state(this, {
-        name: { initial: "a" },
-      });
-    }
+    }) {}
     const { name } = Handle.make(local).fields;
     Source.observe(name.$decoded);
     Realm.dispose(local);

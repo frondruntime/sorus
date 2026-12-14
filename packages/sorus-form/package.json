@@ -1,7 +1,7 @@
 {
   "name": "@frondruntime/sorus-form",
   "version": "0.1.0-alpha.2",
-  "description": "Forms on Sorus: fields, groups, and lists whose Effect schemas are their validation.",
+  "description": "Forms on Sorus, built on Effect: fields, groups, and lists whose Effect schemas are their validation.",
   "license": "MIT",
   "author": {
     "name": "Roman Dubinin",

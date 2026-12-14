@@ -2,14 +2,14 @@
  * Declarations: what a form is made of, as static data. `field`, `group`,
  * and `list` describe parts; `Form.Class` makes a form from a group's
  * declaration. A declaration says what a part is in every form that holds
- * it: its schema, whether the output may leave it out, and what its input
- * does. It names no starting value and reads no state, so one declaration
+ * it: its schema, whether the output may leave it out, what its input does,
+ * and, if it has one, where it starts. It reads no state, so one declaration
  * makes parts in any number of forms and realms: a reusable address group is
  * declared once.
  *
- * Where a part starts and what it reads from state is its entry in the
- * form's `state` (`Form.state`), or in the state function of a group that
- * states itself.
+ * `make` takes the starts a declaration leaves out, and may replace any
+ * other. What a part reads from state is its entry in the form's rules
+ * (`Form.rules`), or in the rules function of a group with its own.
  */
 
 import { type Computed, type Read, type Realm, SorusUsageError } from "@frondruntime/sorus";
@@ -64,9 +64,11 @@ export const defaultShow: Show = ({ isSeen, isRejected, isTouched, isFocused, ch
 export interface FieldDeclaration<S extends Schema.Top = Schema.Top, Optional = boolean> {
   readonly kind: "field";
   readonly schema: S;
-  /** The output may leave the part out; its entry then holds `$isIncluded`. */
+  /** The output may leave the part out; its rules then hold `$isIncluded`. */
   readonly optional: boolean;
-  /** Run by every `change`, unless the field's entry holds its own `normalize`. */
+  /** Where the field starts in every form, unless `make` gives another start. */
+  readonly initial?: S["Encoded"];
+  /** Run by every `change`, unless the field's rules hold their own `normalize`. */
   readonly normalize?: (input: S["Encoded"]) => S["Encoded"];
   readonly empty?: S["Encoded"];
   readonly debounce?: Duration.Input;
@@ -76,8 +78,8 @@ export interface FieldDeclaration<S extends Schema.Top = Schema.Top, Optional = 
 
 /**
  * A group: named parts, an optional schema across them, and, for a group
- * that states itself, its state function. `D` is the dependencies its state
- * reads; a form whose dependencies do not give them does not compile,
+ * with its own rules, its rules function. `D` is the dependencies its rules
+ * read; a form whose dependencies do not give them does not compile,
  * through `~dependencies`, which takes them.
  */
 export interface GroupDeclaration<
@@ -86,7 +88,7 @@ export interface GroupDeclaration<
   D = unknown,
   Dirty = unknown,
   Optional = boolean,
-  Stated = boolean,
+  Ruled = boolean,
 > {
   readonly kind: "group";
   readonly fields: F;
@@ -94,14 +96,16 @@ export interface GroupDeclaration<
   readonly show?: Show;
   // biome-ignore lint/suspicious/noExplicitAny: the struct's type is given by `group`'s signature.
   readonly schema?: (struct: any) => Schema.Top;
-  /** Runs once per part made from the declaration; without it the holder states the group. */
+  /** Runs once per part made from the declaration; without it the holder rules the group's parts. */
   // biome-ignore lint/suspicious/noExplicitAny: the group's type is given by `group`'s signature.
-  readonly state?: (group: any) => unknown;
+  readonly rules?: (group: any) => unknown;
   readonly "~output"?: Output;
   readonly "~dependencies"?: (dependencies: D) => void;
   readonly "~dirty"?: Dirty;
   readonly "~optional"?: Optional;
-  readonly "~stated"?: Stated;
+  readonly "~ruled"?: Ruled;
+  /** Whether a part of the group must have rules: a group with none may be a list's item without a rules function. */
+  readonly "~needsRules"?: boolean;
 }
 
 /** A list: parts made from one declaration, in an order the user can change. */
@@ -117,6 +121,8 @@ export interface ListDeclaration<
   readonly key?: (value: ValueOf<I>) => unknown;
   readonly schema?: (array: Schema.Top) => Schema.Top;
   readonly show?: Show;
+  /** The items the list starts with in every form, unless `make` gives others. None by default. */
+  readonly initial?: ReadonlyArray<ItemStartOf<I>>;
   readonly "~output"?: Output;
   readonly "~optional"?: Optional;
 }
@@ -132,12 +138,17 @@ export type Declaration =
 
 export type Declarations = { readonly [name: string]: Declaration };
 
-/** What a list holds: a field, or a group that states itself. */
+/**
+ * What a list holds: a field, a group with its own rules, or a group with no
+ * part that must have rules (no optional part): no holder rules an item.
+ */
 export type ItemDeclaration =
   // biome-ignore lint/suspicious/noExplicitAny: any field.
   | FieldDeclaration<any, any>
-  // biome-ignore lint/suspicious/noExplicitAny: any group that states itself.
-  | GroupDeclaration<any, any, any, any, any, true>;
+  // biome-ignore lint/suspicious/noExplicitAny: any group with its own rules.
+  | GroupDeclaration<any, any, any, any, any, true>
+  // biome-ignore lint/suspicious/noExplicitAny: a group whose parts need no rules.
+  | (GroupDeclaration<any, any, any, any, any, false> & { readonly "~needsRules"?: false });
 
 /**
  * A declaration whose groups, at any depth, read only dependencies `D`
@@ -160,6 +171,9 @@ interface ListFor<D> {
 
 /** The parts a form or a group with dependencies `D` may hold. */
 export type DeclarationsFor<D> = { readonly [name: string]: DeclarationFor<D> };
+
+/** The empty record: no rules, no starts. */
+export type Empty = Record<never, never>;
 
 /** The input a declaration's part holds. */
 export type ValueOf<D> =
@@ -240,17 +254,19 @@ export type StructFields<F> = {
     : Schema.Codec<OutputOf<F[K]>>;
 };
 
-// State: one entry per part
+// Rules: what each part reads from state
 
-/** What a part's `$issues` entry answers: codes and issues, `[]` for none. */
+/** What a part's `$issues` rule answers: codes and issues, `[]` for none. */
 export type Issues = ReadonlyArray<BareCode | Issue>;
 
-/** What every entry may hold: the part's issues beyond its schemas', and whether it is disabled. */
-interface EntryBase {
+/** What every part's rules may hold: its issues beyond its schemas', and whether it is disabled. */
+interface RuleBase {
   /** Read only while the part's schemas accept its input. `Form.checkEffect` answers one. */
   readonly $issues?: Computed<Issues>;
   /** Joined with every part above. A disabled part is shown read-only, still decoded and submitted. */
   readonly $isDisabled?: Computed<boolean>;
+  /** Where a part starts is its declaration's or `make`'s, never its rules'. */
+  readonly initial?: never;
 }
 
 /** `$isIncluded`: required for a part declared `optional: true`, refused for any other. */
@@ -261,57 +277,186 @@ type Inclusion<Optional> = [Optional] extends [true]
     }
   : { readonly $isIncluded?: never };
 
-/**
- * Where a field starts: `initial`, an input written once as the baseline, or
- * `$initial`, a computed value the baseline follows while the user has not
- * changed the field. Exactly one.
- */
-type Start<Input> =
-  | { readonly initial: Input; readonly $initial?: never }
-  | { readonly $initial: Computed<Input>; readonly initial?: never };
+/** Marks a field declared with `initial`: `make` need not give it a start. */
+export interface Defaulted {
+  readonly "~default"?: true;
+}
 
-/** A part's entry in `state`, by the kind of its declaration. */
-export type Entry<D> = EntryBase &
+/** Whether a field's declaration has an `initial`. */
+type HasDefault<D> = D extends { readonly "~default"?: infer X }
+  ? [X] extends [true]
+    ? true
+    : false
+  : false;
+
+/** Whether a group declaration has its own rules function. */
+type OwnsRules<D> = D extends { readonly "~ruled"?: infer R }
+  ? [R] extends [true]
+    ? true
+    : false
+  : false;
+
+/** A part's rules, by the kind of its declaration. */
+export type RuleEntry<D> = RuleBase &
   Inclusion<IsOptional<D>> &
   (D extends FieldDeclaration<infer S, infer _Optional>
-    ? Start<S["Encoded"]> & {
+    ? {
+        /** The baseline follows this value until the user changes the field; `make` takes no start for it. */
+        readonly $initial?: Computed<S["Encoded"]>;
         /** Run by every `change` in place of the declaration's, with that update's `read`. */
         readonly normalize?: (read: Read, input: S["Encoded"]) => S["Encoded"];
         readonly fields?: never;
       }
-    : D extends GroupDeclaration<
-          infer F,
-          infer _Output,
-          infer _D,
-          infer _Dirty,
-          infer _O,
-          infer Stated
-        >
-      ? ([Stated] extends [true]
-          ? {
-              /** Inputs for any of the group's parts, replacing where its own state starts them. */
-              readonly initial?: { readonly [K in keyof F]?: ValueOf<F[K]> };
-              readonly fields?: never;
-            }
-          : {
-              /** The entry of every part of the group, no more, no fewer. */
-              readonly fields: Entries<F>;
-              readonly initial?: never;
-            }) & { readonly $initial?: never; readonly normalize?: never }
-      : D extends ListDeclaration<infer I, infer _Output, infer _Optional>
-        ? {
-            /** The starting items. */
-            readonly initial: ReadonlyArray<ValueOf<I>>;
-            readonly $initial?: never;
-            readonly normalize?: never;
-            readonly fields?: never;
-          }
+    : D extends GroupDeclaration<infer F, infer _Output, infer _D, infer _Dirty, infer _O>
+      ? (OwnsRules<D> extends true
+          ? { readonly fields?: never }
+          : [NeedsRules<F>] extends [never]
+            ? {
+                /** The rules of the group's parts, keyed by part. */
+                readonly fields?: Rules<F>;
+              }
+            : {
+                /** The rules of the group's parts, keyed by part. */
+                readonly fields: Rules<F>;
+              }) & {
+          readonly $initial?: never;
+          readonly normalize?: never;
+        }
+      : D extends ListDeclaration<infer _I, infer _Output, infer _Optional>
+        ? { readonly $initial?: never; readonly normalize?: never; readonly fields?: never }
         : never);
 
-/** The entries of a form's or a group's parts, one per part. */
-export type Entries<F> = { readonly [K in keyof F]: Entry<F[K]> };
+/**
+ * The parts of a group that must have rules: an optional part says when it
+ * is included, and so does any such part of a group its holder rules.
+ */
+export type NeedsRules<F> = {
+  [K in keyof F]: IsOptional<F[K]> extends true
+    ? K
+    : F[K] extends GroupDeclaration<infer G, infer _Output, infer _D, infer _Dirty, infer _O>
+      ? OwnsRules<F[K]> extends true
+        ? never
+        : [NeedsRules<G>] extends [never]
+          ? never
+          : K
+      : never;
+}[keyof F];
 
-/** What a group's state function receives: the part made from the declaration. */
+/** The rules of a form's or a group's parts: any part may have an entry, and one that must have one must. */
+export type Rules<F> = Simplify<
+  { readonly [K in NeedsRules<F>]: RuleEntry<F[K]> } & {
+    readonly [K in Exclude<keyof F, NeedsRules<F>>]?: RuleEntry<F[K]>;
+  }
+>;
+
+/** The fields of a group that declare no start. */
+type Unstarted<F> = {
+  [K in keyof F]: F[K] extends FieldDeclaration<infer _S, infer _O>
+    ? HasDefault<F[K]> extends true
+      ? never
+      : K
+    : never;
+}[keyof F];
+
+/**
+ * What a group's rules function answers: its parts' rules, and an
+ * `$initial` for each field that declares no start, since `make` does not
+ * reach inside a group with its own rules.
+ */
+export type OwnRules<F> = Simplify<
+  {
+    readonly [K in Unstarted<F>]: RuleEntry<F[K]> & {
+      readonly $initial: Computed<ValueOf<F[K]>>;
+    };
+  } & { readonly [K in Exclude<NeedsRules<F>, Unstarted<F>>]: RuleEntry<F[K]> } & {
+    readonly [K in Exclude<keyof F, NeedsRules<F> | Unstarted<F>>]?: RuleEntry<F[K]>;
+  }
+>;
+
+// Starts: what `make` takes
+
+/** Whether a part's rules give `$initial`. */
+type Follows<W> = W extends { readonly $initial: Computed<infer _V> } ? true : false;
+
+/** The rules `W` give the parts of a group its holder rules. */
+type FieldsOf<W> = W extends { readonly fields: infer G } ? G : Empty;
+
+/** What `make` takes for one part, under its rules `W`. */
+export type StartOf<D, W = Empty> =
+  D extends FieldDeclaration<infer S, infer _O>
+    ? S["Encoded"]
+    : D extends GroupDeclaration<infer F, infer _Output, infer _D, infer _Dirty, infer _O>
+      ? OwnsRules<D> extends true
+        ? { readonly [K in keyof F]?: ValueOf<F[K]> }
+        : StartRecord<F, FieldsOf<W>>
+      : D extends ListDeclaration<infer I, infer _Output, infer _O>
+        ? ReadonlyArray<ItemStartOf<I>>
+        : never;
+
+/**
+ * What a list's item starts from, in `make`, `initial`, `add`, and
+ * `insert`: a field's input; a group's record, with a start for each
+ * field that declares none, unless the group has its own rules.
+ */
+export type ItemStartOf<I> =
+  I extends FieldDeclaration<infer S, infer _O>
+    ? S["Encoded"]
+    : I extends GroupDeclaration<infer F, infer _Output, infer _D, infer _Dirty, infer _O>
+      ? OwnsRules<I> extends true
+        ? { readonly [K in keyof F]?: ValueOf<F[K]> }
+        : StartRecord<F>
+      : ValueOf<I>;
+
+/** Whether `make` must give a part its start, under its rules `W`. */
+type NeedsStart<D, W> =
+  D extends FieldDeclaration<infer _S, infer _O>
+    ? HasDefault<D> extends true
+      ? false
+      : Follows<W> extends true
+        ? false
+        : true
+    : D extends GroupDeclaration<infer F, infer _Output, infer _D, infer _Dirty, infer _O>
+      ? OwnsRules<D> extends true
+        ? false
+        : [RequiredStarts<F, FieldsOf<W>>] extends [never]
+          ? false
+          : true
+      : false;
+
+/** The parts of `F` whose start `make` must give, under the rules `W`. */
+export type RequiredStarts<F, W = Empty> = {
+  [K in keyof F]: NeedsStart<F[K], K extends keyof W ? W[K] : Empty> extends true ? K : never;
+}[keyof F];
+
+/** The fields of `F` whose rules in `W` give `$initial`: `make` takes no start for them. */
+type FollowedStarts<F, W> = {
+  [K in keyof F]: K extends keyof W
+    ? F[K] extends FieldDeclaration<infer _S, infer _O>
+      ? Follows<W[K]> extends true
+        ? K
+        : never
+      : never
+    : never;
+}[keyof F];
+
+/**
+ * What `make` takes: a start for every field that declares none, a record
+ * for a group its holder rules, items for a list. Any other part's start is
+ * optional and replaces its declared one; a field whose rules give
+ * `$initial` takes none.
+ */
+export type StartRecord<F, W = Empty> = Simplify<
+  {
+    readonly [K in RequiredStarts<F, W>]: StartOf<F[K], K extends keyof W ? W[K] : Empty>;
+  } & {
+    readonly [K in Exclude<keyof F, RequiredStarts<F, W> | FollowedStarts<F, W>>]?: StartOf<
+      F[K],
+      K extends keyof W ? W[K] : Empty
+    >;
+  }
+>;
+
+/** What a group's rules function receives: the part made from the declaration. */
 export interface GroupCore<F, D = unknown> {
   readonly realm: Realm;
   readonly fields: PartsOf<F>;
@@ -332,7 +477,7 @@ export const unknownKeys = (
     throw unknownKeyError(
       `${call} got ${unknown.map((key) => `"${key}"`).join(", ")}; it takes ${allowed.map((key) => `"${key}"`).join(", ")}${
         unknown.includes("initial")
-          ? ". Where a part starts is its entry's `initial` in Form.state"
+          ? ". A group's parts declare their own starts, and make takes the rest"
           : ""
       }`,
     );
@@ -342,20 +487,28 @@ export const unknownKeys = (
 const unknownKeyError = (message: string) =>
   new SorusUsageError("sorus-form/unknown-key", `sorus-form: ${message}`);
 
-const fieldOptions = ["optional", "normalize", "empty", "debounce", "show"] as const;
+const fieldOptions = ["initial", "optional", "normalize", "empty", "debounce", "show"] as const;
 
 /**
  * Declares a field: `schema` decodes the input. The options hold in every
- * form: `optional`, the output may leave it out; `normalize`, run by every
+ * form: `initial`, where it starts unless `make` gives another start;
+ * `optional`, the output may leave it out; `normalize`, run by every
  * `change`; `empty`, what `clear` writes; `debounce`, before an effectful
- * decode runs; `show`, when its errors show.
+ * decode runs; `show`, when its errors show. A field with no `initial`
+ * takes its start from `make`, or follows an `$initial` rule.
  */
-export const field = <S extends Schema.Top, const Optional extends boolean = false>(
+export const field = <
+  S extends Schema.Top,
+  const Optional extends boolean = false,
+  const Options extends { readonly initial?: S["Encoded"] } = Empty,
+>(
   schema: S,
-  options?: {
-    /** The output may leave the part out; its entry must then hold `$isIncluded`. */
+  options?: Options & {
+    /** Where the field starts in every form, unless `make` gives another start. */
+    readonly initial?: NoInfer<S["Encoded"]>;
+    /** The output may leave the part out; its rules must then hold `$isIncluded`. */
     readonly optional?: Optional;
-    /** Run by every `change`: a mask, a case, a cap on decimals. An entry's `normalize` replaces it. */
+    /** Run by every `change`: a mask, a case, a cap on decimals. A rule's `normalize` replaces it. */
     readonly normalize?: (input: NoInfer<S["Encoded"]>) => NoInfer<S["Encoded"]>;
     /** What `clear` writes and `$isEmpty` compares with. The field's first baseline by default. */
     readonly empty?: NoInfer<S["Encoded"]>;
@@ -363,9 +516,10 @@ export const field = <S extends Schema.Top, const Optional extends boolean = fal
     readonly debounce?: Duration.Input;
     readonly show?: Show;
   },
-): FieldDeclaration<S, NoInfer<Optional>> => {
+): FieldDeclaration<S, NoInfer<Optional>> &
+  (Options extends { readonly initial: unknown } ? Defaulted : Empty) => {
   unknownKeys("Form.field", options, fieldOptions);
-  return { kind: "field", schema, ...options, optional: options?.optional === true };
+  return { kind: "field", schema, ...options, optional: options?.optional === true } as never;
 };
 
 /**
@@ -384,7 +538,7 @@ export const dependencies = <D>(): DependenciesType<D> => ({});
 export interface GroupShape<F, D, Optional, S> {
   readonly dependencies?: DependenciesType<D>;
   readonly fields: F;
-  /** The output may leave the group out; its entry must then hold `$isIncluded`. */
+  /** The output may leave the group out; its rules must then hold `$isIncluded`. */
   readonly optional?: Optional;
   /** Checks across the parts, with paths, and a `decodeTo` into the shape the form hands on. */
   readonly schema?: (struct: Schema.Struct<StructFields<NoInfer<F>>>) => S;
@@ -402,7 +556,25 @@ export type GroupOutput<F, S> = [S] extends [never]
 /** A group's `$dirtyDecoded`: a record of its dirty parts, or the whole value when a schema may reshape it. */
 export type GroupDirty<F, S> = [S] extends [never] ? DirtyRecord<F> : GroupOutput<F, S>;
 
-/** `group`: a group its holder states, or one that states itself. */
+/**
+ * `Given` with every key its rules type does not name mapped to `never`, at
+ * each part and under each group's `fields`: `Given` is inferred from the
+ * literal, so TypeScript's excess-property check alone does not run.
+ */
+export type Exact<Given, R> = {
+  readonly [K in keyof Given]: K extends keyof R ? ExactEntry<Given[K], NonNullable<R[K]>> : never;
+};
+
+/** One part's rules, with an unknown rule key mapped to `never`. */
+type ExactEntry<E, Entry> = {
+  readonly [K in keyof E]: K extends keyof Entry
+    ? K extends "fields"
+      ? Exact<E[K], NonNullable<Entry[K]>>
+      : E[K]
+    : never;
+};
+
+/** `group`: a group its holder rules, or one with its own rules. */
 interface GroupFunction {
   <
     const F extends Declarations & DeclarationsFor<D>,
@@ -411,37 +583,41 @@ interface GroupFunction {
     S extends Schema.Top = never,
   >(
     declaration: GroupShape<F, D, Optional, S>,
-  ): GroupDeclaration<F, GroupOutput<F, S>, D, GroupDirty<F, S>, NoInfer<Optional>, false>;
+  ): GroupDeclaration<F, GroupOutput<F, S>, D, GroupDirty<F, S>, NoInfer<Optional>, false> & {
+    readonly "~needsRules"?: [NeedsRules<F>] extends [never] ? false : true;
+  };
   <
     const F extends Declarations & DeclarationsFor<D>,
     D = unknown,
     const Optional extends boolean = false,
     S extends Schema.Top = never,
+    const W extends OwnRules<F> = OwnRules<F>,
   >(
     declaration: GroupShape<F, D, Optional, S>,
-    state: (group: GroupCore<NoInfer<F>, NoInfer<D>>) => NoInfer<Entries<F>>,
+    rules: (group: GroupCore<NoInfer<F>, NoInfer<D>>) => W & NoInfer<Exact<W, OwnRules<F>>>,
   ): GroupDeclaration<F, GroupOutput<F, S>, D, GroupDirty<F, S>, NoInfer<Optional>, true>;
 }
 
 const groupKeys = ["dependencies", "fields", "optional", "schema", "show"] as const;
 
 /**
- * Declares a group. With a state function, `(group) => ({ every part })`,
- * the group states its own parts: it runs once per part made from the
- * declaration, so the group is reused across forms and is the item of a
- * list. Without one, the form or group that holds it states its parts under
- * `fields` in its entry, where they read the holder's body.
- * `dependencies: Form.dependencies<D>()` types the dependencies the state
- * reads; a group that names none reads `unknown` and fits any form.
+ * Declares a group. Its fields declare their own starts. With a rules
+ * function, `(group) => ({ ... })`, the group rules its own parts: it runs
+ * once per part made from the declaration, so the group's rules go with it
+ * into every form and list that holds it. Without one, the form or group
+ * that holds it rules its parts under `fields` in its entry, where they read
+ * the holder's body. `dependencies: Form.dependencies<D>()` types the
+ * dependencies the rules read; a group that names none reads `unknown` and
+ * fits any form.
  */
 export const group: GroupFunction = ((
   declaration: GroupShape<Declarations, unknown, boolean, Schema.Top>,
-  state?: (group: unknown) => unknown,
+  rules?: (group: unknown) => unknown,
 ) => {
   unknownKeys("Form.group", declaration, groupKeys);
-  if (state !== undefined && typeof state !== "function") {
+  if (rules !== undefined && typeof rules !== "function") {
     throw unknownKeyError(
-      "Form.group's second argument is its state function, (group) => ({ every part }); rules moved into each part's entry",
+      "Form.group's second argument is its rules function, (group) => ({ ... })",
     );
   }
   return {
@@ -450,15 +626,16 @@ export const group: GroupFunction = ((
     optional: declaration.optional === true,
     ...(declaration.schema === undefined ? {} : { schema: declaration.schema }),
     ...(declaration.show === undefined ? {} : { show: declaration.show }),
-    ...(state === undefined ? {} : { state }),
+    ...(rules === undefined ? {} : { rules }),
   };
 }) as never;
 
-const listKeys = ["optional", "key", "schema", "show"] as const;
+const listKeys = ["initial", "optional", "key", "schema", "show"] as const;
 
 /**
- * Declares a list of parts made from `item`: a field, or a group that states
- * itself. Its starting items are its entry's `initial`.
+ * Declares a list of parts made from `item`: a field, a group with its own
+ * rules, or a group with no part that must have rules. It starts with
+ * `initial`, or empty; `make` may give other items.
  */
 export const list = <
   I extends ItemDeclaration,
@@ -467,7 +644,9 @@ export const list = <
 >(
   item: I,
   options?: {
-    /** The output may leave the list out; its entry must then hold `$isIncluded`. */
+    /** The items the list starts with in every form, unless `make` gives others. */
+    readonly initial?: ReadonlyArray<NoInfer<ItemStartOf<I>>>;
+    /** The output may leave the list out; its rules must then hold `$isIncluded`. */
     readonly optional?: Optional;
     readonly key?: (value: ValueOf<I>) => unknown;
     /** Checks across the items (at least one, no repeats), with paths. An excluded item is `undefined` in its slot. */
@@ -480,12 +659,6 @@ export const list = <
   NoInfer<Optional>
 > => {
   unknownKeys("Form.list", options, listKeys);
-  if (item.kind === "group" && item.state === undefined) {
-    throw new SorusUsageError(
-      "sorus-form/state-missing",
-      "sorus-form: Form.list got a group with no state function; a list's item is a field or a group declared with one, Form.group({ fields }, (group) => ({ ... }))",
-    );
-  }
   return {
     kind: "list",
     item,

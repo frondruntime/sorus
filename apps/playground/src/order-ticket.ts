@@ -286,8 +286,8 @@ export class OrderTicket extends Form.Class({
   name: "order",
   dependencies: Form.dependencies<OrderTicketDependencies>(),
   fields: {
-    side: Form.field(Side),
-    type: Form.field(Schema.Literals(["limit", "market"])),
+    side: Form.field(Side, { initial: "buy" }),
+    type: Form.field(Schema.Literals(["limit", "market"]), { initial: "limit" }),
     price: Form.field(
       decimal({
         required: "price_required",
@@ -296,25 +296,34 @@ export class OrderTicket extends Form.Class({
       }),
       { optional: true },
     ),
-    unit: Form.field(Schema.Literals(["base", "quote"])),
+    unit: Form.field(Schema.Literals(["base", "quote"]), { initial: "base" }),
     amount: Form.field(
       decimal({
         required: "amount_required",
         invalid: "amount_invalid",
         positive: "amount_positive",
       }),
+      { initial: "" },
     ),
-    protect: Form.field(Schema.Boolean),
+    protect: Form.field(Schema.Boolean, { initial: false }),
     takeProfit: Form.field(
       optionalDecimal({ invalid: "take_profit_invalid", positive: "take_profit_positive" }),
-      { optional: true },
+      { initial: "", optional: true },
     ),
     stopLoss: Form.field(
       optionalDecimal({ invalid: "stop_loss_invalid", positive: "stop_loss_positive" }),
-      { optional: true },
+      { initial: "", optional: true },
     ),
   },
 }) {
+  /** Makes the ticket; the price starts at the last price, read once, so a tick leaves it. */
+  static for(realm: Realm, dependencies: OrderTicketDependencies): OrderTicket {
+    const price = Realm.untracked(realm, (read) =>
+      formatDecimal(read(dependencies.$last), dependencies.instrument.priceScale),
+    );
+    return OrderTicket.make(realm, { price }, dependencies);
+  }
+
   /**
    * The terms the checks across fields read, once each of them decodes; an
    * excluded price reads `undefined`.
@@ -357,13 +366,8 @@ export class OrderTicket extends Form.Class({
 
   // Each check reads the fields it needs once they decode, and lands on its
   // part. They read the live last price or balances, so a tick reruns them.
-  readonly state = Form.state(this, {
-    side: { initial: "buy" },
-    type: { initial: "limit" },
+  readonly rules = Form.rules(this, {
     price: {
-      initial: Realm.untracked(this.realm, (read) =>
-        formatDecimal(read(this.dependencies.$last), this.dependencies.instrument.priceScale),
-      ),
       $isIncluded: Computed.make(this.realm, (read) => read(this.fields.type.$value) === "limit"),
       normalize: this.priceInput,
       $issues: Computed.make(this.realm, (read) => {
@@ -381,9 +385,7 @@ export class OrderTicket extends Form.Class({
           : [];
       }),
     },
-    unit: { initial: "base" },
     amount: {
-      initial: "",
       normalize: (read, input) =>
         decimalInput(
           input,
@@ -414,9 +416,7 @@ export class OrderTicket extends Form.Class({
         return short ? ["insufficient_balance"] : [];
       }),
     },
-    protect: { initial: false },
     takeProfit: {
-      initial: "",
       $isIncluded: this.$protect,
       normalize: this.priceInput,
       $issues: Computed.make(this.realm, (read) => {
@@ -433,7 +433,6 @@ export class OrderTicket extends Form.Class({
       }),
     },
     stopLoss: {
-      initial: "",
       $isIncluded: this.$protect,
       normalize: this.priceInput,
       $issues: Computed.make(this.realm, (read) => {

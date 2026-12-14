@@ -59,7 +59,7 @@ export class Orders extends Model.Class {
   open(tile: Desk, order?: WorkingOrder) {
     if (order && Realm.untracked(this.realm, (read) => terminal(read(order.$value).status)))
       return null;
-    const ticket = OrderTicket.make(this.realm, { orders: this, tile, order });
+    const ticket = OrderTicket.for(this.realm, { orders: this, tile, order });
     Realm.update(this.realm, (_read, write) => {
       write(this.$ticket, ticket);
       write(this.$notice, null);

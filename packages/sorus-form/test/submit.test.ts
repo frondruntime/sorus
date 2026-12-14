@@ -13,15 +13,13 @@ class Failed extends Data.TaggedError("Failed")<Record<never, never>> {}
 class SignIn extends Form.Class({
   name: "sign-in",
   fields: {
-    email: Form.field(Required),
-    slow: Form.field(later(10, "taken", () => false)),
+    email: Form.field(Required, { initial: "a@b" }),
+    slow: Form.field(
+      later(10, "taken", () => false),
+      { initial: "x" },
+    ),
   },
-}) {
-  readonly state = Form.state(this, {
-    email: { initial: "a@b" },
-    slow: { initial: "x" },
-  });
-}
+}) {}
 
 describe("submit(run)", () => {
   test("holds $isSubmitting from validation to the end of run, and answers what run answers", async () => {
@@ -167,13 +165,9 @@ describe("submit(run)", () => {
     class Quick extends Form.Class({
       name: "quick",
       fields: {
-        email: Form.field(Required),
+        email: Form.field(Required, { initial: "a@b" }),
       },
-    }) {
-      readonly state = Form.state(this, {
-        email: { initial: "a@b" },
-      });
-    }
+    }) {}
     const form = Quick.make(realm);
     const $online = Box.make(realm, true);
     const $canSend = Computed.make(realm, (read) => read($online) && !read(form.$isBusy));

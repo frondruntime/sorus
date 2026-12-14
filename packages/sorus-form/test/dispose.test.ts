@@ -13,13 +13,9 @@ const never = Schema.String.pipe(
 class Waiting extends Form.Class({
   name: "waiting",
   fields: {
-    value: Form.field(never),
+    value: Form.field(never, { initial: "value" }),
   },
-}) {
-  readonly state = Form.state(this, {
-    value: { initial: "value" },
-  });
-}
+}) {}
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -48,13 +44,9 @@ test("L5-3: a validation that finishes leaves no dispose listener behind", async
   class Quick extends Form.Class({
     name: "quick",
     fields: {
-      value: Form.field(Schema.String),
+      value: Form.field(Schema.String, { initial: "value" }),
     },
-  }) {
-    readonly state = Form.state(this, {
-      value: { initial: "value" },
-    });
-  }
+  }) {}
   const form = Quick.make(realm);
   try {
     expect(await Effect.runPromise(form.submit())).toEqual({ value: "value" });
@@ -72,11 +64,7 @@ test("L5-5: a change in a removed item leaves the rejection of its former list, 
       fields: {
         items: Form.list(Form.field(Schema.String)),
       },
-    }) {
-      readonly state = Form.state(this, {
-        items: { initial: [] },
-      });
-    }
+    }) {}
     const form = Example.make(realm);
     const list = form.fields.items;
     const removedKey = list.add("a");

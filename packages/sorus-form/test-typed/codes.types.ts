@@ -32,14 +32,12 @@ Schema.String.check(Schema.isMinLength(8, { issue: "too_shrot" }));
 class SignUp extends Form.Class({
   name: "sign-up",
   fields: {
-    password: Form.field(Password),
-    confirm: Form.field(Schema.String),
+    password: Form.field(Password, { initial: "" }),
+    confirm: Form.field(Schema.String, { initial: "" }),
   },
 }) {
-  readonly state = Form.state(this, {
-    password: { initial: "" },
+  readonly rules = Form.rules(this, {
     confirm: {
-      initial: "",
       $issues: Computed.make(this.realm, (read) =>
         read(this.fields.password.$value) === read(this.fields.confirm.$value)
           ? []
@@ -51,11 +49,10 @@ class SignUp extends Form.Class({
 
 export class Misspelled extends Form.Class({
   name: "misspelled",
-  fields: { confirm: Form.field(Schema.String) },
+  fields: { confirm: Form.field(Schema.String, { initial: "" }) },
 }) {
-  readonly state = Form.state(this, {
+  readonly rules = Form.rules(this, {
     confirm: {
-      initial: "",
       // @ts-expect-error: $issues answers registered codes.
       $issues: Computed.make(this.realm, () => ["mismatched"] as const),
     },

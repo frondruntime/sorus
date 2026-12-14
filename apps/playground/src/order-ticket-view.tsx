@@ -357,7 +357,7 @@ const PlaceButton = ({
 
 export const OrderTicketExample = ({ realm }: { readonly realm: Realm }) => {
   const [exchange] = useState(() => makeExchange(realm, { latency: 600 }));
-  const [ticket] = useState(() => OrderTicket.make(realm, exchange));
+  const [ticket] = useState(() => OrderTicket.for(realm, exchange));
   const [ticking, setTicking] = useState(true);
   const [status, setStatus] = useState("");
   const submitting = useValue(ticket.$isSubmitting);

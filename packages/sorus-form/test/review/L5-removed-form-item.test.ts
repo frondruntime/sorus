@@ -11,11 +11,7 @@ test("changing a removed item does not clear current form issues", () => {
       fields: {
         items: Form.list(Form.field(Schema.String)),
       },
-    }) {
-      readonly state = Form.state(this, {
-        items: { initial: [] },
-      });
-    }
+    }) {}
     const form = Example.make(realm);
     const list = form.fields.items;
     const key = list.add("first");

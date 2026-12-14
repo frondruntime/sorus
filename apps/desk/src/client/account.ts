@@ -88,7 +88,7 @@ export class Account extends Model.Class {
     });
   }
   open() {
-    const form = AccountForm.make(this.realm, { account: this, transport: this.transport });
+    const form = AccountForm.for(this.realm, { account: this, transport: this.transport });
     Realm.update(this.realm, (_read, write) => write(this.$form, form));
     return form;
   }
@@ -124,6 +124,12 @@ const AmountText = Schema.String.check(
 );
 const amountField = Form.field(AmountText);
 
+/** What the settings form reads besides its own fields. */
+export interface AccountFormDependencies {
+  readonly account: Account;
+  readonly transport: Transport;
+}
+
 /**
  * The account settings form on sorus-form. The display name is trimmed when
  * it decodes, so the input keeps what the user typed. A save sends the
@@ -131,10 +137,7 @@ const amountField = Form.field(AmountText);
  */
 export class AccountForm extends Form.Class({
   name: "settings",
-  dependencies: Form.dependencies<{
-    readonly account: Account;
-    readonly transport: Transport;
-  }>(),
+  dependencies: Form.dependencies<AccountFormDependencies>(),
   fields: {
     displayName: Form.field(
       Schema.String.pipe(Schema.decode(SchemaTransformation.trim())).check(
@@ -157,28 +160,16 @@ export class AccountForm extends Form.Class({
   // The desk reports a mistake on the keystroke that makes it.
   show: () => true,
 }) {
-  /** The saved settings, read once: the baseline does not follow a later save. */
-  private readonly saved = Realm.untracked(this.realm, (read) => {
-    const { settings } = this.dependencies.account;
-    return {
+  /** Starts from the saved settings, read once: the baseline does not follow a later save. */
+  static for(realm: Realm, dependencies: AccountFormDependencies): AccountForm {
+    const { settings } = dependencies.account;
+    const start = Realm.untracked(realm, (read) => ({
       displayName: read(settings.$displayName),
       defaultNotionals: read(settings.$defaultNotionals),
       confirmationThreshold: read(settings.$confirmationThreshold),
-    };
-  });
-  readonly state = Form.state(this, {
-    displayName: { initial: this.saved.displayName },
-    defaultNotionals: {
-      fields: {
-        EURUSD: { initial: this.saved.defaultNotionals.EURUSD },
-        GBPUSD: { initial: this.saved.defaultNotionals.GBPUSD },
-        USDJPY: { initial: this.saved.defaultNotionals.USDJPY },
-        AUDUSD: { initial: this.saved.defaultNotionals.AUDUSD },
-        EURGBP: { initial: this.saved.defaultNotionals.EURGBP },
-      },
-    },
-    confirmationThreshold: { initial: this.saved.confirmationThreshold },
-  });
+    }));
+    return AccountForm.make(realm, start, dependencies);
+  }
   get account(): Account {
     return this.dependencies.account;
   }
