@@ -149,10 +149,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
      the owner is disposed with `View.dispose` where the owner ends, or the
      collection keeps it updating. A view over the owner's own collection is
      collected with it: the realm holds a view weakly. A `testRealm` holds
-     open views strongly. `Model.restore` stops views made by the decoded
-     root and rows merged in place. Adopted instances and removed or replaced
-     held rows keep their views. Rollback of an enclosing update stops every
-     view made for that restore.
+     every view until `View.dispose`.
    - Any other value kept a row at a time over a collection is a box written by
      `Collection.onRowChange($items, (change, read, write) => ...)`, which runs in the
      writer's update. A `Computed.make` that reduces `$items.rows` reruns over
@@ -390,7 +387,9 @@ const Row = memo(function Row({ todo }: { readonly todo: Todo }) {
   `@frondruntime/sorus/testing`; the realm's dispose throws if a watch, an
   autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view,
   a `Realm.onUpdate` listener, or a stage is still running, and disposes the
-  realm either way. Dispose remaining views with `View.dispose`. An autorun,
+  realm either way. `Model.restore` of a model that makes a view fails that
+  check, since its temporary instance cannot be disposed: test it in a
+  `Realm.make` realm. An autorun,
   a watch with its own effect, or a `Source.observe` is held with
   `using _ = held(stop)`, so a failed assertion still stops it.
   `retainedKeys($items)` names the keys a collection still keeps something

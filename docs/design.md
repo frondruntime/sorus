@@ -1590,29 +1590,15 @@ order, newest first. No finalizer runs. Listeners from
 `Collection.onRowChange`, autoruns, and stages stay strong: a caller may drop
 their stop function and rely on them running until the realm ends.
 
-The weak registration costs one `WeakRef` per view. A collected view's
-entry stays until the next sweep, whose cost is spread over the views made
-since the last. A `testRealm` holds registrations strongly so a report of
-open views does not depend on garbage collection.
+The cost: a `WeakRef` for each view; a collected view's entry stays until
+the next sweep; a sweep walks every registration, spread over the views made
+since the last. `Realm.update`, `read`, and `write` run no new code. Not
+measured. A `testRealm` keeps views strong, so a view no caller can reach,
+such as one on the instance `Model.restore` decodes, fails its dispose.
 
-A view over a live collection stays live even if the realm holds it weakly.
-`Model.restore` records views made during each decoded model's construction
-and stops the ones whose owners were merged into held instances. A restore
-reports the merges as it writes, with no traversal of opaque box values.
-Adopted rows and box values keep their views. A failed restore or a rollback
-of the enclosing update stops the discarded decode's views, including ones
-that the restore would have adopted. The restore journals that cleanup in
-its own realm, so it also covers a view registered in another realm. A
-watcher error after the update lands leaves adopted views open.
-
-`Realm.update`, ordinary reads and writes, and recomputes run no new code.
-The construction scope allocates its first ownership entry only when the
-model makes a view during a restore. The view keeps the same incremental
-updates and callback timing.
-
-A restore leaves a removed or replaced held row's view open because an alias
-can still read the row. Dispose a view over a collection that outlives its
-owner when the owner ends (ruling 91).
+The decision: the realm releases a view with its collection, and a test realm
+reports every view not disposed, so its result does not depend on when the
+garbage collector ran (ruling 91).
 
 ## Scheduling
 

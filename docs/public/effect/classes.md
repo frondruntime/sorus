@@ -33,14 +33,14 @@ formatter, and is never on the wire.
   the class body; a getter, or a method that takes `read`, is not cached.
 - A replaced row's computed values need no disposal: nothing registers them,
   so a row nothing references is collected with them.
-- `Model.restore` disposes the [views](../state/views.md) made by the
-  decoded root and by decoded rows merged into held rows. Models adopted
-  as rows or inside box values keep their views. Rollback of an enclosing
-  update stops every view made for the restore.
-- A model discarded with its own collection is collected with its views
-  in a realm from `Realm.make`. A view over a collection that outlives
-  its owner needs `View.dispose`. A removed or replaced held row keeps
-  its view because an alias can still read the row.
+- A [view](../state/views.md) a model makes over its own collection needs no
+  disposal when the model is discarded, the temporary instance
+  `Model.restore` decodes included. A test realm is the exception: it keeps
+  that view, and its dispose throws ([Testing](../guides/testing.md)).
+- A view a model makes over a collection that outlives it stays on that
+  collection until `View.dispose`. `Model.restore` hands out no reference to
+  its temporary instance, so a model that is restored makes no such view:
+  each restore would add one.
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
 - Encoding gives the wire fields alone and reads each `$` field as `read`

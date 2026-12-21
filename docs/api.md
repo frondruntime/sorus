@@ -1707,22 +1707,12 @@ there too.
       disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
     - Alternative: `testRealm` reports only the views still reachable. The
       report would change with when the garbage collector ran.
-    - `Model.restore` disposes the views made by its decoded root and by
-      decoded rows merged into held rows. The restore reports these instances
-      as it merges them. Adopted rows and models inside box values keep their
-      views, and `write.restore` leaves its caller's views open.
-    - A decode or restore that fails before the writes land stops the views
-      made for the failed restore. Rollback of an enclosing update also stops
-      views of decoded rows and box values it would have adopted. An error
-      delivered by a watcher after the writes land leaves adopted views open.
-    - A removed or replaced held row can still be read through an alias.
-      Its view stays open. A view over a collection that outlives its owner
-      needs `View.dispose` when the owner ends.
-    - Alternatives (test 6): disposing the whole decoded tree would stop
-      adopted views. Rebuilding a projection on demand would move failures to
-      reads and make updates sort again. Recording ownership during decode
-      adds no work to `Realm.update`, ordinary writes, or recomputes. A
-      construction making no view allocates no ownership entry.
+    - Cost: a view a model makes has no handle after `Model.restore`, so a
+      test of such a restore in a `testRealm` fails its dispose, and runs in
+      a `Realm.make` realm instead. A view over a collection that outlives
+      its owner still needs `View.dispose`.
+    - Alternative for the model: `Model.restore` disposes the decoded tree.
+      New rows are adopted from it, and their views must stay open.
 
 ## Build slices
 
