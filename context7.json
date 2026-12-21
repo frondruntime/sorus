@@ -1,4 +1,16 @@
 {
+  "$schema": "https://context7.com/schema/context7.json",
   "url": "https://context7.com/frondruntime/sorus",
-  "public_key": "pk_YnJUgMU7CjMfMiBrsBcgZ"
+  "public_key": "pk_YnJUgMU7CjMfMiBrsBcgZ",
+  "projectTitle": "Sorus",
+  "description": "Glitch-free reactive state for TypeScript apps: boxes, computed values, collections, stages and React hooks, with opt-in Effect Schema models and forms.",
+  "folders": ["skills", "packages"],
+  "excludeFolders": ["sorus-bench", "test", "src", "unpublished"],
+  "excludeFiles": ["CHANGELOG.md", "changelog.md", "AGENTS.md", "CLAUDE.md", "LICENSE.md"],
+  "rules": [
+    "A name that starts with $ is observable (a box, computed value, atom or collection); everything else is plain readonly data.",
+    "Read observables only with the read a place hands out (Computed.make, Realm.watch, Realm.autorun, Realm.update, Realm.untracked, useSelect); outside them use Source.peek or Realm.untracked.",
+    "Write only inside Realm.update(realm, (read, write) => ...): write($box, value), write.modify for arrays and plain objects, write.upsert/remove/replaceAll for collections.",
+    "Import Sorus modules from @frondruntime/sorus or @frondruntime/sorus-effect in a file, never both; hooks come from @frondruntime/sorus-react."
+  ]
 }
