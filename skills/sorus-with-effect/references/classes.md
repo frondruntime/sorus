@@ -119,10 +119,10 @@ const notice = Model.decode(
   disposal when the model is discarded, the temporary instance
   `Model.restore` decodes included. A test realm is the exception: it keeps
   that view, and its dispose throws ([Testing](https://sorus.frondruntime.dev/docs/guides/testing.md)).
-- A view a model makes over a collection that outlives it stays on that
-  collection until `View.dispose`. `Model.restore` hands out no reference to
-  its temporary instance, so a model that is restored makes no such view:
-  each restore would add one.
+- Create views over outliving collections outside a restored model. Every
+  `Model.restore` adds a registration for each such view its temporary
+  instances make, and the collection keeps it until `View.dispose` or
+  `Realm.dispose`. See [Views](https://sorus.frondruntime.dev/docs/state/views.md).
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
 - Encoding gives the wire fields alone and reads each `$` field as `read`

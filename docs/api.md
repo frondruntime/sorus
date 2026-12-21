@@ -1707,12 +1707,23 @@ there too.
       disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
     - Alternative: `testRealm` reports only the views still reachable. The
       report would change with when the garbage collector ran.
-    - Cost: a view a model makes has no handle after `Model.restore`, so a
-      test of such a restore in a `testRealm` fails its dispose, and runs in
-      a `Realm.make` realm instead. A view over a collection that outlives
-      its owner still needs `View.dispose`.
-    - Alternative for the model: `Model.restore` disposes the decoded tree.
-      New rows are adopted from it, and their views must stay open.
+    - Open for a future fix. A view made in a model constructor or
+      initializer over a service collection or another model's collection
+      stays registered until `View.dispose` or `Realm.dispose` if the
+      collection outlives the model. `Model.restore` leaves one registration
+      per such view created by its temporary decoded instances. The same
+      lifetime applies to discarded decoded instances, replaced box values,
+      and removed rows. Create these views outside the model or dispose them
+      explicitly when their owner ends. `testRealm` reports the temporary
+      view as still running.
+    - Private and published views produce identical restore writes.
+      Automatically disposing the private view on those writes would also
+      dispose the published one. Test 3 of ruling 71 requires the published
+      view to keep updating. A fix needs an explicit ownership API.
+    - Open conflict with ruling 71, test 3. A `keys` handle obtained before
+      disposal still returns the last confirmed order without throwing
+      (ruling 75), even after the collection changes. Accessing `view.keys`
+      after disposal throws `sorus/view-disposed`. Beta.1 keeps this behavior.
 
 ## Build slices
 
