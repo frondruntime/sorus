@@ -282,6 +282,24 @@ and `src/class.ts`.
   leave it read-only all the way down, and a recipe replaces it with a new
   one. A `Date` in a draft is not a `Date` in the types; read it with
   `getTime()`.
+- **A write in place through a draft throws.** A class that is not a
+  `Model` or a `Model.Schema`, such as an Effect `Schema.Class`, has a type
+  a plain object also satisfies, so `Draft<T>` makes its fields writable
+  while the recipe holds the instance itself: `draft.person.name = "x"`
+  would change the held instance and notify nobody. A draft records each
+  such object it hands out, and every object inside it, by its own keys;
+  when the recipe ends, a changed object gets its keys back and
+  `write.modify` throws `sorus/modify-in-place`, which undoes the update.
+  A proxy that refused the write would hand out a second identity, so
+  `draft.list.includes(person)` would answer `false`; drafting the instance
+  would copy it past its constructor and its private fields. Objects Sorus
+  keeps (boxes, computed values, atoms, collections, realms, stages, views,
+  models) carry a mark on their prototype and are not recorded, since a box
+  written in the recipe changes its own fields. The cost falls only on a
+  recipe that reads such an object: one entry per object reached, and a
+  comparison of its keys when the recipe returns. A change to a `Date`,
+  `Map`, or `Set`, or to a private field, is not seen; the types keep the
+  first three read-only.
 - **Copy on write is decided.** The first write to an array in an update
   costs O(n) for that array: 21, 64, and 1056 ms for 1000 single-item
   updates at 1k, 10k, and 100k items (one scratch run, not in `bench:data`).

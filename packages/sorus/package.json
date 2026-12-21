@@ -63,7 +63,7 @@
     "build": "bun ../../scripts/release.ts build sorus",
     "prepack": "bun run build",
     "test": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source test ./test",
-    "typecheck": "bunx tsc -p tsconfig.json --noEmit",
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit",
     "fuzz": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source test/internal/fuzz-cli.ts",
     "bench": "bun --conditions=source bench/diamond.ts",
     "bench:changes": "bun --conditions=source bench/change-stream.ts",

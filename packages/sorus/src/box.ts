@@ -54,7 +54,7 @@ import {
   setCell,
   touchSource,
 } from "@frondruntime/sorus-core";
-import { classInstance, type Draft, produce } from "./draft.ts";
+import { classInstance, type Draft, markClassInstance, produce } from "./draft.ts";
 import { equalKey, hashKey, identityHash, schemaKey } from "./identity.ts";
 import type { Atom } from "./modules/atom.ts";
 import type { Box } from "./modules/box.ts";
@@ -85,6 +85,8 @@ export abstract class Model {
     }
   }
 }
+markClassInstance(Model);
+
 export interface ValueOptions<Value> {
   /**
    * Compares a new value with the current one; an equal value notifies
@@ -445,22 +447,24 @@ export class BoxCell<Value> implements Box<Value> {
   }
 
   write(value: Value): void {
-    this.realm.assertWritable();
-    const current = peekCell(this.source);
+    const realm = this.realm;
+    realm.assertWritable();
+    const source = this.source;
+    // Inline peekCell on the write path. This read never tracks.
+    const current = source.value as Value;
     // The value the box holds was checked when it landed, and writing it changes nothing.
     if (Object.is(value, current)) {
       return;
     }
     // A check that accepts every value reads nothing and rejects nothing.
     if (this.check !== acceptAll) {
-      verifyValue(this.realm, this.check, value, current);
+      verifyValue(realm, this.check, value, current);
     }
-    const realm = this.realm;
     if (this.nextRecorded === undefined) {
       // The first write in the outermost update: the box holds the value it
       // had when the update began, and the write cannot put it back.
-      realm.recordFirst(this as BoxCell<unknown>, current, this.source.version);
-      setCell(this.source, value);
+      realm.recordFirst(this as BoxCell<unknown>, current, source.version);
+      setCell(source, value);
       return;
     }
     realm.record(this as BoxCell<unknown>, current);
@@ -469,14 +473,14 @@ export class BoxCell<Value> implements Box<Value> {
     // that read it then has nothing new, and one that read a value in
     // between holds a version the box no longer has.
     const version = this.versionBefore;
-    if (version !== this.source.version) {
+    if (version !== source.version) {
       const before = this.valueBefore as Value;
       if (this.equals(before, value)) {
-        restoreCell(this.source, before, version);
+        restoreCell(source, before, version);
         return;
       }
     }
-    setCell(this.source, value);
+    setCell(source, value);
   }
 
   /**
@@ -504,6 +508,7 @@ export class BoxCell<Value> implements Box<Value> {
     restoreCell(this.source, value as Value, version as number);
   }
 }
+markClassInstance(BoxCell);
 
 /**
  * A box a collection owns (its key order, its change counter, or a row's
@@ -553,6 +558,7 @@ export class ComputedValue<Value> implements Computed<Value> {
     return readDerived(this.source);
   }
 }
+markClassInstance(ComputedValue);
 
 /** Maps distinguish every argument with `Object.is`, including signed zero. */
 const negativeZeroArgument: unique symbol = Symbol("sorus.negativeZeroArgument");
@@ -702,6 +708,7 @@ export class AtomCell implements Atom {
     touchSource(this.source);
   }
 }
+markClassInstance(AtomCell);
 
 /** The realm an observable was made in. */
 export const realmOf = (observable: Box<unknown> | Computed<unknown> | Atom): ObservableRealm => {

@@ -11,7 +11,7 @@
   "scripts": {
     "build": "bun scripts/release.ts build",
     "test": "bun run --cwd packages/sorus-core test && bun run --cwd packages/sorus test && bun run --cwd packages/sorus-effect test && bun run --cwd packages/sorus-react test && bun run --cwd packages/sorus-form test && bun run --cwd packages/sorus-form-react test && bun run --cwd packages/sorus-bench test && bun run --cwd apps/rn-bench test && bun run --cwd apps/desk test && bun run --cwd apps/playground test && bun test ./scripts",
-    "typecheck": "bunx tsc -p tsconfig.json && bun run --cwd packages/sorus-core typecheck && bun run --cwd packages/sorus typecheck && bun run --cwd packages/sorus-effect typecheck && bun run --cwd packages/sorus-react typecheck && bun run --cwd packages/sorus-form typecheck && bun run --cwd packages/sorus-form-react typecheck && bun run --cwd packages/sorus-bench typecheck && bun run --cwd apps/playground typecheck && bun run --cwd apps/rn-bench typecheck && bun run --cwd apps/site typecheck && bun run --cwd apps/desk typecheck",
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json && bun run --cwd packages/sorus-core typecheck && bun run --cwd packages/sorus typecheck && bun run --cwd packages/sorus-effect typecheck && bun run --cwd packages/sorus-react typecheck && bun run --cwd packages/sorus-form typecheck && bun run --cwd packages/sorus-form-react typecheck && bun run --cwd packages/sorus-bench typecheck && bun run --cwd apps/playground typecheck && bun run --cwd apps/rn-bench typecheck && bun run --cwd apps/site typecheck && bun run --cwd apps/desk typecheck",
     "lint": "bunx biome check .",
     "skills": "bun scripts/skills/build.ts",
     "format": "bunx biome format . --write",
@@ -27,9 +27,11 @@
   "devDependencies": {
     "@biomejs/biome": "2.4.8",
     "@effect/platform-bun": "4.1.0",
+    "@effect/tsgo": "0.76.0",
     "@types/bun": "1.3.14",
     "effect": "4.1.0",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2",
+    "typescript-6": "npm:typescript@6.0.3"
   },
   "overrides": {
     "@effect/platform-node-shared": "4.1.0"

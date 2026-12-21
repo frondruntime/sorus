@@ -13,7 +13,7 @@
  * Each kind and size runs in its own process, so one measure's garbage never
  * lands in the next one's heap.
  */
-import { Box, Collection, Computed, Realm, View } from "../src/index.ts";
+import { Box, Collection, Computed, Realm, Source, View } from "../src/index.ts";
 
 interface Kind {
   readonly name: string;
@@ -27,6 +27,20 @@ const kinds: ReadonlyArray<Kind> = [
     make: (count) => {
       const realm = Realm.make();
       return [realm, Array.from({ length: count }, (_, index) => Box.make(realm, index))];
+    },
+  },
+  {
+    name: "box after its last observation hook is removed",
+    make: (count) => {
+      const realm = Realm.make();
+      const boxes = Array.from({ length: count }, (_, index) => Box.make(realm, index));
+      for (const box of boxes) {
+        const remove = Source.onObserved(box, () => undefined);
+        const release = Source.observe(box);
+        remove();
+        release();
+      }
+      return [realm, boxes];
     },
   },
   {

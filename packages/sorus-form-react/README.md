@@ -14,19 +14,19 @@ Effect. It emphasizes:
 
 `react` 19 or later, never `react-dom`, plus `@frondruntime/sorus`,
 `@frondruntime/sorus-react`, `@frondruntime/sorus-form`, and `effect` 4.1 or
-a later 4.x are peer dependencies. This package is an alpha on the forms'
-version line, published under the `next` dist-tag: any alpha may change the
-API.
+a later 4.x are peer dependencies. This package carries Sorus's version
+and is in its 1.0 beta, published under the `next` dist-tag: any beta may
+change the API.
 
 ## Install
 
-The alpha installs from the `next` dist-tag; without `@next`, a package
-manager finds no release.
+The beta installs from the `next` dist-tag; without `@next`, a package
+manager installs a stale alpha.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-react @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-react @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
 
 ## Exports
 

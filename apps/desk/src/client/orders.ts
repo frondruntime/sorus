@@ -301,9 +301,13 @@ export class Orders extends Model.Class {
                       ),
                     };
                   },
+                  // The helpers throw MessageError; anything else gets the path the
+                  // rejection log already gives it, so the failure stays typed.
                   catch: (error) => {
-                    orders.reject(error);
-                    return error;
+                    const failure =
+                      error instanceof MessageError ? error : new MessageError("$", String(error));
+                    orders.reject(failure);
+                    return failure;
                   },
                 }),
               ),

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { dirname, relative, resolve, sep as separator } from "node:path";
 import { Glob } from "bun";
-import typescript from "typescript";
+import typescript from "typescript-6";
 
 const sourceRoot = resolve(import.meta.dir, "../src");
 

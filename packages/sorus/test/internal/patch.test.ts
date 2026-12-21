@@ -112,6 +112,49 @@ describe("RowPatch", () => {
     expect(lower.patches?.size).toBe(0);
   });
 
+  test("stacked rows keep restored keys before new keys and move a reinserted key last", () => {
+    const layer = base(
+      new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 3],
+      ]),
+    );
+    const lower = new RowPatch(layer);
+    lower.set("b", removedRow);
+    lower.set("d", 4);
+    const upper = new RowPatch(lower);
+    write(layer, "a", undefined);
+    write(layer, "e", 5);
+    lower.set("d", 40);
+    upper.set("f", 6);
+    upper.set("b", 20);
+    expect([...upper]).toEqual([
+      ["c", 3],
+      ["a", 1],
+      ["d", 4],
+      ["f", 6],
+      ["b", 20],
+    ]);
+    expect(upper.has("e")).toBe(false);
+    expect(upper.get("d")).toBe(4);
+  });
+
+  test("the last reader releases a deep chain of retired patches", () => {
+    const layer = base(new Map([["a", 1]]));
+    let patch = new RowPatch(layer);
+    for (let index = 0; index < 50_000; index++) {
+      const upper = new RowPatch(patch);
+      patch.retire();
+      patch = upper;
+    }
+    expect(patch.get("a")).toBe(1);
+    expect(patch.has("a")).toBe(true);
+    expect([...patch]).toEqual([["a", 1]]);
+    patch.retire();
+    expect(layer.patches?.size).toBe(0);
+  });
+
   test("a whole patch holds its rows and reads through nothing", () => {
     const layer = base(new Map([["a", 1]]));
     const whole = new RowPatch<string, number>(undefined, new Map([["q", 5]]));

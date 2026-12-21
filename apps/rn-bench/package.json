@@ -9,7 +9,7 @@
     "ios": "expo run:ios --configuration Release",
     "start": "expo start",
     "test": "bun --conditions=source test ./test",
-    "typecheck": "bunx tsc -p tsconfig.json --noEmit",
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit",
     "bench": "bun --conditions=source scripts/collect.ts",
     "bundle": "expo export --platform ios --output-dir .expo/bundle"
   },

@@ -635,11 +635,28 @@ const detach = (edge: Edge): void => {
   // endregion detach
 };
 
+// Even after the last removal, a change of observation reserves a place
+// in the batch for a hook added later. Share the empty states and give a
+// source its own arrays again only when a hook is registered.
+const makeHooks = (started: boolean, due: boolean): Hooks => ({
+  starts: [],
+  removers: [],
+  begun: [],
+  cleanups: [],
+  entries: [],
+  started,
+  endsDue: false,
+  due,
+});
+const emptyHooks = makeHooks(false, false);
+const queuedEmptyHooks = { ...emptyHooks, due: true };
+
 /** Queues `node`'s hooks for the settle, once. */
 const queueHooks = (graph: Graph, node: Node): void => {
   const hooks = node.hooks as Hooks;
   if (!hooks.due) {
-    hooks.due = true;
+    if (hooks === emptyHooks) node.hooks = queuedEmptyHooks;
+    else hooks.due = true;
     graph.hooksDue.push(node);
   }
 };
@@ -1126,22 +1143,43 @@ const spareEdges = new WeakMap<Graph, { edge: Edge | undefined }>();
 const maximumRetainedEdges = 8192;
 const detachedEndpoint = {} as Node;
 
+// Keep the spare lookup out of the code inlined into ordinary reads.
+// A spare is detached, so it counts as an insertion just like a new edge.
+const takeSpare = (observer: Node, source: Node, next: Edge): Edge | undefined => {
+  const spare = spareEdges.get(observer.graph);
+  if (spare?.edge === undefined) return undefined;
+  const edge = spare.edge;
+  spare.edge = undefined;
+  observer.added = true;
+  edge.observer = observer;
+  edge.source = source;
+  edge.version = source.version;
+  edge.nextDependency = next;
+  return edge;
+};
+
 const recordMiss = (
   observer: Node,
   source: Node,
   cursor: Edge | undefined,
   next: Edge | undefined,
 ): void => {
-  let edge: Edge;
-  const spare = next !== undefined ? spareEdges.get(observer.graph) : undefined;
-  if (spare?.edge !== undefined) {
-    edge = spare.edge;
-    spare.edge = undefined;
-    edge.observer = observer;
-    edge.source = source;
-    edge.version = source.version;
-    edge.nextDependency = next;
-  } else {
+  // A branch changed one read. Move the following match ahead of the
+  // skipped edge, leaving both subscriptions intact until the run ends.
+  // Each subsequent match can pass that same skipped edge in one step.
+  let edge: Edge | undefined;
+  if (next !== undefined) {
+    const following = next.nextDependency;
+    if (following !== undefined && following.source === source) {
+      next.nextDependency = following.nextDependency;
+      following.nextDependency = next;
+      following.version = source.version;
+      edge = following;
+    } else {
+      edge = takeSpare(observer, source, next);
+    }
+  }
+  if (edge === undefined) {
     edge = {
       source,
       observer,
@@ -1151,6 +1189,7 @@ const recordMiss = (
       nextObserver: undefined,
       linked: false,
     };
+    observer.added = true;
   }
   if (cursor === undefined) {
     observer.dependenciesHead = edge;
@@ -1158,7 +1197,6 @@ const recordMiss = (
     cursor.nextDependency = edge;
   }
   observer.cursor = edge;
-  observer.added = true;
 };
 
 /** Whether `node`'s edges belong in their sources' observer lists. */
@@ -1181,7 +1219,10 @@ const finishRun = (graph: Graph, node: Node): void => {
   }
   node.cursor = undefined;
   if (stale?.linked) {
-    reconcile(graph, node, stale, observed(node));
+    // Without an insertion all retained edges came from the same linked
+    // list as the tail. Moving an edge leaves its subscription intact.
+    // Reconcile still detaches the stale suffix in order.
+    reconcile(graph, node, stale, node.added && observed(node));
   } else if (node.added && observed(node)) {
     reconcile(graph, node, stale, true);
   }
@@ -2332,11 +2373,28 @@ const endHook = (graph: Graph, hooks: Hooks, start: Start): void => {
   }
   const cleanup = hooks.cleanups[index];
   graph.begunHooks.delete(hooks.entries[index] as BegunHook);
-  hooks.begun.splice(index, 1);
-  hooks.cleanups.splice(index, 1);
-  hooks.entries.splice(index, 1);
+  if (index === hooks.begun.length - 1) {
+    hooks.begun.pop();
+    hooks.cleanups.pop();
+    hooks.entries.pop();
+  } else {
+    hooks.begun.splice(index, 1);
+    hooks.cleanups.splice(index, 1);
+    hooks.entries.splice(index, 1);
+  }
   if (cleanup !== undefined) {
     runHook(graph, cleanup);
+  }
+};
+
+// A queued node still needs its hooks at settle, even if the last start
+// was removed during a compute. A cleanup may have registered a new start.
+const releaseEmptyHooks = (node: Node, hooks: Hooks): void => {
+  if (!hooks.due && hooks.starts.length === 0 && hooks.begun.length === 0 && node.hooks === hooks) {
+    node.hooks = emptyHooks;
+    // Only reuse storage at rest. A hook or settle still on the stack
+    // can hold a reference to the old arrays during a reentrant removal.
+    if (node.graph.depth === 0) node.graph.spareHooks = hooks;
   }
 };
 
@@ -2368,6 +2426,10 @@ const settleHooksOf = (
   owner: Node | undefined,
 ): unknown => {
   const hooks = node.hooks as Hooks;
+  if (hooks === queuedEmptyHooks) {
+    node.hooks = emptyHooks;
+    return noFailure;
+  }
   hooks.due = false;
   const hasObservers = node.observers > 0;
   hooks.started = hasObservers;
@@ -2377,12 +2439,23 @@ const settleHooksOf = (
       : hooks.begun.length === 0
   ) {
     hooks.endsDue = false;
+    releaseEmptyHooks(node, hooks);
     return noFailure;
   }
   hooks.endsDue = false;
-  const each = hasObservers ? [...hooks.begun, ...hooks.starts] : [...hooks.begun];
+  // For a single callback, reading it before the call is the whole
+  // snapshot. Keep the original count even if it adds another hook.
+  const count = hooks.begun.length + (hasObservers ? hooks.starts.length : 0);
+  const each =
+    count === 1
+      ? hooks.begun.length === 1
+        ? hooks.begun
+        : hooks.starts
+      : hasObservers
+        ? [...hooks.begun, ...hooks.starts]
+        : [...hooks.begun];
   let firstFailure = noFailure;
-  for (let index = 0; index < each.length; index++) {
+  for (let index = 0; index < count; index++) {
     try {
       settleHook(graph, hooks, each[index] as Start, hasObservers);
     } catch (error) {
@@ -2392,6 +2465,7 @@ const settleHooksOf = (
       }
     }
   }
+  releaseEmptyHooks(node, hooks);
   return firstFailure;
 };
 
@@ -2405,17 +2479,17 @@ const settleHooksOf = (
  * function that removes it.
  */
 const addHook = (graph: Graph, node: Node, start: Start, now: boolean): (() => void) => {
-  if (node.hooks === undefined) {
-    node.hooks = {
-      starts: [],
-      removers: [],
-      begun: [],
-      cleanups: [],
-      entries: [],
-      started: node.observers > 0,
-      endsDue: false,
-      due: false,
-    };
+  if (node.hooks === undefined || node.hooks === emptyHooks || node.hooks === queuedEmptyHooks) {
+    const spare = graph.spareHooks;
+    if (spare === undefined) {
+      node.hooks = makeHooks(node.observers > 0, node.hooks === queuedEmptyHooks);
+    } else {
+      graph.spareHooks = undefined;
+      spare.started = node.observers > 0;
+      spare.due = node.hooks === queuedEmptyHooks;
+      spare.endsDue = false;
+      node.hooks = spare;
+    }
   }
   const hooks = node.hooks;
   const index = hooks.starts.indexOf(start);
@@ -2463,8 +2537,13 @@ const hookRemover = (node: Node, start: Start): (() => void) => {
     const active = target.hooks as Hooks;
     const index = active.starts.indexOf(callback);
     if (index !== -1) {
-      active.starts.splice(index, 1);
-      active.removers.splice(index, 1);
+      if (index === active.starts.length - 1) {
+        active.starts.pop();
+        active.removers.pop();
+      } else {
+        active.starts.splice(index, 1);
+        active.removers.splice(index, 1);
+      }
     }
     if (isDeriving(owner) && active.begun.indexOf(callback) !== -1) {
       active.endsDue = true;
@@ -2475,6 +2554,8 @@ const hookRemover = (node: Node, start: Start): (() => void) => {
       endHook(owner, active, callback);
     } catch (error) {
       owner.reportAside(error);
+    } finally {
+      releaseEmptyHooks(target, active);
     }
   };
 };
@@ -2845,6 +2926,9 @@ export const setCell = <Value>(cell: CellNode<Value>, value: Value): void => {
   cell.value = value;
   cell.version = ++graph.versions;
   graph.clock++;
+  // With no outgoing links, mark would return immediately. An open
+  // batch already owns settlement. Check links after the equality callback.
+  if (cell.observersHead === undefined && graph.depth !== 0) return;
   mark(graph, cell, true);
   settleIfDue(graph);
 };
@@ -3822,6 +3906,8 @@ export class Graph {
   // Last, after every field the graph's hot paths read.
   /** Every hook that has begun and not ended, in the order each began. */
   readonly begunHooks = new Set<BegunHook>();
+  /** At most one empty registration per graph, with no callbacks or sources. */
+  spareHooks: Hooks | undefined = undefined;
   /**
    * Set once the host disposes the graph's realm: no watch starts, no
    * reaction activates, and a settle runs no watcher.

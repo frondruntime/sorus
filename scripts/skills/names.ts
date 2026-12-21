@@ -12,7 +12,10 @@
 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { isImportDeclaration, isStringLiteral } from "typescript/unstable/ast/is";
+// TypeScript 7 ships its checker only behind this API, marked unstable: the pin is exact, and a
+// change to the API fails this check on the next pin move, not silently.
+import { API, SymbolFlags, type Type, type Symbol as TypeSymbol } from "typescript/unstable/async";
 import { fail } from "./slices.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -38,95 +41,107 @@ const packages = [
   "@frondruntime/sorus-form-react",
 ] as const;
 
-export function loadNames(): Names {
+export async function loadNames(): Promise<Names> {
   // The file sits in the playground, which depends on every published
-  // package and on React, so each resolves from its dependencies.
+  // package and on React, so each resolves from its dependencies. Neither it
+  // nor its project exists on disk: the checker reads both from here.
   const file = join(root, "apps/playground/src/skill-names.ts");
+  const project = join(root, "apps/playground/skill-names.tsconfig.json");
   const text = [
     ...packages.map((name, index) => `import * as p${index} from "${name}";`),
     `import * as react from "react";`,
     `import type { SorusUsageCode, Read, Write } from "@frondruntime/sorus";`,
     `export type Names = [${packages.map((_, index) => `typeof p${index}`).join(", ")}, typeof react, SorusUsageCode, Read, Write];`,
   ].join("\n");
-  const config = ts.readConfigFile(join(root, "tsconfig.base.json"), ts.sys.readFile);
-  const options = ts.parseJsonConfigFileContent(config.config, ts.sys, root).options;
-  const host = ts.createCompilerHost({ ...options, types: [] });
-  const getSourceFile = host.getSourceFile;
-  host.getSourceFile = (name, language, ...rest) =>
-    name === file
-      ? ts.createSourceFile(name, text, language, true)
-      : getSourceFile.call(host, name, language, ...rest);
-  const fileExists = host.fileExists;
-  host.fileExists = (name) => name === file || fileExists.call(host, name);
-  const program = ts.createProgram([file], { ...options, types: [] }, host);
-  const checker = program.getTypeChecker();
-  const source = program.getSourceFile(file);
-  if (source === undefined) fail("the names file did not load");
+  const config = JSON.stringify({
+    extends: "../../tsconfig.base.json",
+    compilerOptions: { types: [], noEmit: true },
+    files: ["src/skill-names.ts"],
+  });
+  const api = new API({
+    cwd: root,
+    fs: {
+      readFile: (name) => (name === file ? text : name === project ? config : undefined),
+      fileExists: (name) => (name === file || name === project ? true : undefined),
+    },
+  });
+  try {
+    const snapshot = await api.updateSnapshot({ openProjects: [project] });
+    const checker = snapshot.getProject(project)?.checker;
+    const source = await snapshot.getProject(project)?.program.getSourceFile(file);
+    if (checker === undefined || source === undefined) fail("the names file did not load");
 
-  const moduleOf = (specifier: string): ts.Symbol => {
-    const statement = source.statements.find(
-      (node): node is ts.ImportDeclaration =>
-        ts.isImportDeclaration(node) &&
-        ts.isStringLiteral(node.moduleSpecifier) &&
-        node.moduleSpecifier.text === specifier,
-    );
-    const symbol =
-      statement === undefined ? undefined : checker.getSymbolAtLocation(statement.moduleSpecifier);
-    if (symbol === undefined) fail(`${specifier} does not resolve from ${root}`);
-    return symbol;
-  };
-  const resolved = (symbol: ts.Symbol): ts.Symbol =>
-    symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+    const moduleOf = async (specifier: string): Promise<TypeSymbol> => {
+      const statement = source.statements.find(
+        (node) =>
+          isImportDeclaration(node) &&
+          isStringLiteral(node.moduleSpecifier) &&
+          node.moduleSpecifier.text === specifier,
+      );
+      const symbol =
+        statement === undefined || !isImportDeclaration(statement)
+          ? undefined
+          : await checker.getSymbolAtLocation(statement.moduleSpecifier);
+      if (symbol === undefined) fail(`${specifier} does not resolve from ${root}`);
+      return symbol;
+    };
+    const resolved = (symbol: TypeSymbol): Promise<TypeSymbol> | TypeSymbol =>
+      symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 
-  const modules = new Map<string, Set<string>>();
-  const exports = new Set<string>();
-  for (const specifier of packages) {
-    for (const exported of checker.getExportsOfModule(moduleOf(specifier))) {
-      const symbol = resolved(exported);
-      if (!(symbol.flags & ts.SymbolFlags.Value)) continue;
-      exports.add(exported.name);
-      if (!/^[A-Z]/.test(exported.name)) continue;
-      const members = checker
-        .getPropertiesOfType(checker.getTypeOfSymbol(symbol))
-        .map((property) => property.name)
-        .filter((name) => name !== "prototype");
-      if (members.length === 0) continue;
-      const known = modules.get(exported.name) ?? new Set<string>();
-      for (const member of members) known.add(member);
-      modules.set(exported.name, known);
+    const modules = new Map<string, Set<string>>();
+    const exports = new Set<string>();
+    for (const specifier of packages) {
+      for (const exported of await checker.getExportsOfModule(await moduleOf(specifier))) {
+        const symbol = await resolved(exported);
+        if (!(symbol.flags & SymbolFlags.Value)) continue;
+        exports.add(exported.name);
+        if (!/^[A-Z]/.test(exported.name)) continue;
+        const type = await checker.getTypeOfSymbol(symbol);
+        const members = (type === undefined ? [] : await checker.getPropertiesOfType(type))
+          .map((property) => property.name)
+          .filter((name) => name !== "prototype");
+        if (members.length === 0) continue;
+        const known = modules.get(exported.name) ?? new Set<string>();
+        for (const member of members) known.add(member);
+        modules.set(exported.name, known);
+      }
     }
-  }
 
-  const typeExport = (name: string): ts.Type => {
-    const symbol = checker
-      .getExportsOfModule(moduleOf("@frondruntime/sorus"))
-      .find((candidate) => candidate.name === name);
-    if (symbol === undefined) fail(`@frondruntime/sorus exports no ${name}`);
-    return checker.getDeclaredTypeOfSymbol(resolved(symbol));
-  };
-  const properties = (name: string): ReadonlySet<string> =>
-    new Set(checker.getPropertiesOfType(typeExport(name)).map((property) => property.name));
-  const codeType = typeExport("SorusUsageCode");
-  const codes = new Set(
-    (codeType.isUnion() ? codeType.types : [codeType]).flatMap((type) =>
-      type.isStringLiteral() ? [type.value] : [],
-    ),
-  );
-  if (codes.size === 0) fail("SorusUsageCode resolved to no string literal");
-  const reactHooks = new Set(
-    checker
-      .getExportsOfModule(moduleOf("react"))
-      .map((symbol) => symbol.name)
-      .filter((name) => /^use[A-Z]/.test(name)),
-  );
-  return {
-    modules,
-    exports,
-    read: properties("Read"),
-    write: properties("Write"),
-    codes,
-    reactHooks,
-  };
+    const sorus = await checker.getExportsOfModule(await moduleOf("@frondruntime/sorus"));
+    const typeExport = async (name: string): Promise<Type> => {
+      const symbol = sorus.find((candidate) => candidate.name === name);
+      if (symbol === undefined) fail(`@frondruntime/sorus exports no ${name}`);
+      return checker.getDeclaredTypeOfSymbol(await resolved(symbol));
+    };
+    const properties = async (name: string): Promise<ReadonlySet<string>> =>
+      new Set(
+        (await checker.getPropertiesOfType(await typeExport(name))).map(
+          (property) => property.name,
+        ),
+      );
+    const codeType = await typeExport("SorusUsageCode");
+    const codes = new Set(
+      (codeType.isUnionType() ? await codeType.getTypes() : [codeType]).flatMap((type) =>
+        type.isStringLiteralType() && typeof type.value === "string" ? [type.value] : [],
+      ),
+    );
+    if (codes.size === 0) fail("SorusUsageCode resolved to no string literal");
+    const reactHooks = new Set(
+      (await checker.getExportsOfModule(await moduleOf("react")))
+        .map((symbol) => symbol.name)
+        .filter((name) => /^use[A-Z]/.test(name)),
+    );
+    return {
+      modules,
+      exports,
+      read: await properties("Read"),
+      write: await properties("Write"),
+      codes,
+      reactHooks,
+    };
+  } finally {
+    await api.close();
+  }
 }
 
 /**

@@ -146,6 +146,7 @@ describe("a check that answers an Effect", () => {
       readonly rules = Form.rules(this, {
         name: {
           $issues: Form.checkEffect(this.fields.name, () =>
+            // @effect-diagnostics-next-line globalErrorInEffectFailure:off
             Effect.sleep(1).pipe(Effect.andThen(Effect.fail(new Error("offline")))),
           ),
         },

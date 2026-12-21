@@ -8,9 +8,8 @@ schema is an Effect Schema, a check that reaches a server is an Effect, and
 a submit is one. A form
 is plain state in a realm: boxes for what the user did, and computed values
 for everything derived from it, so every member is read with `read`. The
-package imports Effect, and is an alpha on its own version line: it is
-published under the `next` dist-tag, `@frondruntime/sorus-form@next`, and
-any alpha may change its API.
+package imports Effect and carries Sorus's version, in its 1.0 beta under
+the `next` dist-tag, `@frondruntime/sorus-form@next`.
 
 ## Example
 
@@ -59,7 +58,11 @@ places each issue where its path points, and moves focus.
 <!-- region forms.ts#reject -->
 
 `Form.bind(read, field)` reads a field into the props an input needs, with
-an id built from the form's name and the field's path. In React,
+an id built from the form's name and the field's path. The first form of a
+name in a realm starts its ids with the name; each later one adds its number
+(`sign-up-2-email`), because a form class rendered twice would otherwise bind
+one id twice, and a label's `htmlFor` would reach the first copy. `name` stays
+the field's path, so `FormData` reads it, and a `<form>` scopes it. In React,
 `useField(field)` reads the same props (see React below).
 
 <!-- region forms.ts#bind -->
@@ -326,7 +329,10 @@ part, and a part carries its realm, so only `useForm` needs a
   dependencies is a `$initial` rule, which the form reads live.
   `<Activity mode="hidden">` removes effects, so hiding disposes the form
   and showing makes a new, empty one; a form that outlives a hide is made
-  above the `Activity` and handed down with `FormProvider`.
+  above the `Activity` and handed down with `FormProvider`. Its form's ids
+  carry the component's `useId`, as React gives it, after the form's name
+  (`sign-up-_r_0_-email`), so one form class rendered twice binds distinct
+  ids, and a server render and the client's hydration bind the same ones.
 - `FormProvider` and `useFormContext(Class)` hand a form down; the lookup
   passes over providers of other classes.
 - `useField(field)` answers `Form.bind`'s props and rerenders once per

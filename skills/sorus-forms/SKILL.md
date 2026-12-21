@@ -1,6 +1,6 @@
 ---
 name: sorus-forms
-description: "Use when building a form on Sorus with @frondruntime/sorus-form (alpha), built on Effect: Form.Class, make, Form.rules, fields, groups, lists, issue codes, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state."
+description: "Use when building a form on Sorus with @frondruntime/sorus-form, built on Effect: Form.Class, make, Form.rules, fields, groups, lists, issue codes, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state."
 ---
 
 <!-- Generated in the Sorus repository (github.com/frondruntime/sorus) by scripts/skills/build.ts; a change goes there, not in this file. -->
@@ -43,9 +43,9 @@ mind while writing code.
    `Realm.update(realm, (read, write) => { ... })`: `write($box, value)` replaces a
    value, and is the only write for a number, a string, a boolean, or any
    value but an array or a plain object: `write($count, read($count) + 1)`;
-   `write.modify($box, (draft) => { ... })` drafts arrays and plain
-   objects, takes no updater function, and throws
-   `sorus/modify-not-draftable` on any other value; a collection takes
+   `write.modify($box, (draft) => { ... })` drafts arrays and plain objects, takes no
+   updater function, throws `sorus/modify-not-draftable` on any other value, and
+   throws `sorus/modify-in-place` on a write to a class instance in the draft; a collection takes
    `write.upsert`, `write.remove`, and `write.replaceAll`; an atom takes `write.changed`. An update that throws
    is rolled back, but only its writes: a request sent inside the recipe
    has gone out. Run an effect that cannot be taken back after the update,
@@ -55,10 +55,10 @@ mind while writing code.
 ## Rules
 
 13. **A form is a `Form.Class`, from `@frondruntime/sorus-form`, made by
-    `Class.make(realm, start, dependencies)`.** The package is an alpha on
-    its own version line, built on Effect, installed as
+    `Class.make(realm, start, dependencies)`.** The package carries
+    Sorus's version, is built on Effect, and is installed as
     `@frondruntime/sorus-form@next` with `@frondruntime/sorus-form-react@next`
-    for React; any alpha may change its API. A form is plain state: every
+    for React during the 1.0 beta. A form is plain state: every
     `$` member of a part is a computed value read with `read`.
     - Declare fields with `Form.field(schema, { initial })`, where the
       schema's encoded side is the input and each check carries an

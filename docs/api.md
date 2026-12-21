@@ -1069,7 +1069,7 @@ there too.
       measure is Hermes: no hot path more than 5% slower than `main`, and
       memory no worse (the owner, 2026-11-25).
       - One exception: a box with a live `Source.onObserved` hook takes
-        2,390 bytes on Hermes against 2,277 on `5fa86bfc`, 112 more. The
+        2,390 bytes on Hermes against 2,277 on 0.3.2, 113 more. The
         list that gives a hook registered twice one removal costs 91, and
         the hook field a cell gains after it is made costs 41. A cell with
         no hook takes 157 bytes against 181 (the owner, 2026-12-13).
@@ -1641,6 +1641,54 @@ there too.
 
 88. **A field declares its start, `make` is the only door, and rules hold
     only rules** (2026-12-14). See ruling 66.
+
+89. **A write in place through a draft throws** (2026-12-04, the owner chose
+    the check at the end of the recipe). A `write.modify` recipe that changes
+    an object the draft handed out uncopied (a class instance a plain object's
+    type also satisfies, such as an Effect `Schema.Class`, or an object inside
+    one) throws `sorus/modify-in-place` when it returns; the object gets its
+    keys back and the update is undone. Before it, the write compiled, changed
+    the held instance in place, and notified nobody: ruling 8's purpose, that
+    a draft cannot write a held instance's fields, held only for Sorus's own
+    marked classes. Classed by ruling 67 as a bug against ruling 8 and the
+    rule that a value is never changed in place; test 3 of ruling 71 picks a
+    throw. Objects Sorus keeps carry `classInstance` on their prototype at
+    run time, as `Model` and `Model.Schema` already did in the types, and are
+    not recorded.
+    - Alternatives: a type that leaves class instances read-only (a plain
+      object literal type-checks as a `Schema.Class` instance, so no type
+      tells them apart); a read-only proxy (a second identity, so
+      `includes`, `indexOf`, and `===` on instances answer wrong with no
+      error); drafting class instances (reverses ruling 8 and the drafts'
+      "arrays and plain objects", skips the constructor's check, breaks
+      private fields); one sentence only (leaves a silent wrong value).
+    - Cost: none for a recipe that reads only arrays, plain objects, and
+      primitives; one entry per object reached for a recipe that reads a
+      class instance. Not seen: a `Date`, `Map`, or `Set` changed in place
+      (read-only in the types) and private fields.
+    - Open (test 7): `sorus-form`'s parts are not marked, because the form
+      line names the core by a caret range; a form part inside a box's
+      value is recorded like any class instance.
+
+90. **One version for every package, starting at `1.0.0-beta.0`** (2026-12-21,
+    the owner: "we do beta", over going straight to `1.0.0-rc.0`). Sorus's
+    four core packages and the two form packages leave their own lines and
+    release together at `1.0.0-beta.0`, as Frond does: the feature set is the
+    one meant for 1.0, and a beta may still break the API, each break listed
+    in its package's changelog. `release-please-config.json` links all six in
+    one `linked-versions` group with `prerelease` versioning of type `beta`,
+    so a fix to any package moves all six to `1.0.0-beta.1`. The first beta
+    is pinned in the public repository by a per-package `release-as`, which
+    the next export drops. A prerelease publishes under `next`, so `latest`
+    keeps 0.4.1 until 1.0.0. Amends 86: the forms keep their own entry in
+    `scripts/release/packages.ts` and name the core by a caret range, which
+    the shared version satisfies.
+    - Cost: no 0.x release can follow; the forms reach a beta without an
+      application having used them, so a change of their shape ships as a
+      breaking beta.
+    - `1.0.0-rc.0` waits for three dated proofs: an application on Frond's
+      beta for a week, the forms in an application including React Native,
+      and Hermes numbers against the budget.
 
 ## Build slices
 

@@ -33,6 +33,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./internal": {
+      "source": "./src/internal/index.ts",
+      "types": "./dist/internal/index.d.ts",
+      "import": "./dist/internal/index.js",
+      "default": "./dist/internal/index.js"
     }
   },
   "files": [
@@ -50,7 +56,7 @@
     "build": "bun ../../scripts/release.ts build sorus-form",
     "prepack": "bun run build",
     "test": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source test ./test",
-    "typecheck": "bunx tsc -p tsconfig.json --noEmit && bunx tsc -p test-typed/tsconfig.json --noEmit"
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit && bunx effect-tsgo tsc -p test-typed/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@frondruntime/sorus-core": "^0.4.1"

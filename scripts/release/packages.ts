@@ -5,7 +5,8 @@
  * only those with `publishes` go to npm. Each published package belongs to a
  * version line: the packages of one line share a version and name each other
  * exactly, and a package names another line's package by a caret range, so
- * the forms' alpha line moves without a release of the core.
+ * a line could move without the other; release-please links every line to one
+ * version during the 1.0 beta (ruling 90).
  */
 import { Effect, Path } from "effect";
 import { ReleaseError } from "./process.ts";
@@ -86,8 +87,8 @@ export const releasePackages: ReadonlyArray<ReleasePackage> = [
   ),
   releasePackage("sorus-effect", "sorus", true, ["index"]),
   releasePackage("sorus-react", "sorus", true, ["index"]),
-  // An alpha line of its own, under the `next` dist-tag (ruling 86).
-  releasePackage("sorus-form", "sorus-form", true, ["index"]),
+  // A line of their own that release-please keeps at the core's version (ruling 90).
+  releasePackage("sorus-form", "sorus-form", true, ["index", "internal/index"]),
   releasePackage("sorus-form-react", "sorus-form", true, ["index"]),
 ];
 

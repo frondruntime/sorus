@@ -43,7 +43,7 @@
  */
 
 import { resolve } from "node:path";
-import ts from "typescript";
+import ts from "typescript-6";
 import { renames } from "./names.ts";
 
 const root = resolve(import.meta.dir, "../..");

@@ -406,6 +406,12 @@ export abstract class Base {
    * as an application's own `$entry`, never shadows it.
    */
   protected readonly "~entry": Box<Rules | undefined>;
+  /**
+   * What a form's root starts every id with: its name, then its number in the
+   * realm or the key `useForm` gives it. Set in the form's constructor, before
+   * its class body runs.
+   */
+  "~idStart": string | undefined;
   private urgency = 0;
 
   constructor(
@@ -441,10 +447,12 @@ export abstract class Base {
       },
       { equals: samePath },
     );
-    // Only the root's name starts an id.
+    // Only the root's id start begins an id.
     this.$name = Computed.make(realm, (read) => {
       const parent = read(this.$parent);
-      return parent === undefined ? (name ?? "form") : read(parent.container.$name);
+      return parent === undefined
+        ? (this["~idStart"] ?? name ?? "form")
+        : read(parent.container.$name);
     });
     this.$isDisabled = Computed.make(realm, (read) => {
       const disabled = this.rulesOf(read).disabled;

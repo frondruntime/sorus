@@ -53,10 +53,10 @@ import {
   KeyedCollection,
   type StagedRows,
 } from "./collection.ts";
-import { type Draft, produce } from "./draft.ts";
+import { type Draft, markClassInstance, produce } from "./draft.ts";
 import { deleteMember, Journal, missing, restoreEntry, type UndoTarget } from "./journal.ts";
 import type { Stage } from "./modules/stage.ts";
-import { OrderPatch, orderValue, type RowLayer, RowPatch, removedRow } from "./patch.ts";
+import { OrderPatch, orderValue, RowPatch, removedRow } from "./patch.ts";
 import {
   assertNotInRecipe,
   assertUpdateCanRun,
@@ -259,20 +259,20 @@ export class StageState implements Stage {
   /** Keys written in this overlay, including removed keys: landing visits these alone. */
   rowWrites = new Map<KeyedCollection<unknown, unknown>, Set<unknown>>();
   /** A removed row no longer uses its realm cell's write-back value during replay. */
-  rowRemovals = new Map<KeyedCollection<unknown, unknown>, Set<unknown>>();
-  atoms = new Set<AtomCell>();
+  rowRemovals: Map<KeyedCollection<unknown, unknown>, Set<unknown>> | undefined;
+  atoms: Set<AtomCell> | undefined;
   provenance = new Map<KeyedCollection<unknown, unknown>, CollectionProvenance>();
   /** The recipes that ran without throwing, in order. */
   journal: Array<UpdateRecipe> = [];
   status: StageStatus = "open";
-  readonly children = new Set<StageState>();
+  children: Set<StageState> | undefined;
   /** Set from the root's count by each write to this overlay, so a cache knows its chain changed. */
   revision = 0;
   /** Computed values evaluated through this stage, valid while `cacheClock` and `cacheRevision` hold. */
-  cache = new Map<ComputedValue<unknown>, CachedResult>();
+  cache: Map<ComputedValue<unknown>, CachedResult> | undefined;
   cacheClock = -1;
   cacheRevision = -1;
-  readonly evaluating = new Set<ComputedValue<unknown>>();
+  evaluating: Set<ComputedValue<unknown>> | undefined;
   /** The innermost computed value running in this chain; held on the root alone. */
   computing: ComputedValue<unknown> | undefined = undefined;
   /** What this stage read from the realm, by box, when its root checks conflicts. */
@@ -312,6 +312,7 @@ export class StageState implements Stage {
     this.reads = conflicts === "fail" ? new Map() : undefined;
   }
 }
+markClassInstance(StageState);
 
 /**
  * The `read` and `write` handed to one recipe or read function: good while
@@ -381,6 +382,23 @@ const close = (state: StageState, status: "applied" | "dropped"): void => {
   if (state.status !== "open") {
     return;
   }
+  if (state.children !== undefined && state.children.size > 0) {
+    // Gather before unlinking. Visiting in reverse lets each row patch
+    // leave its parent first, without recursing down a chain of children.
+    const descendants = [...state.children];
+    for (const stage of descendants) {
+      if (stage.children !== undefined) {
+        for (const child of stage.children) descendants.push(child);
+      }
+    }
+    for (let index = descendants.length - 1; index >= 0; index--) {
+      closeOne(descendants[index] as StageState, "dropped");
+    }
+  }
+  closeOne(state, status);
+};
+
+const closeOne = (state: StageState, status: "applied" | "dropped"): void => {
   openStages.get(state.realm)?.delete(state);
   if (state.visible) {
     (state.realm.stack as Stack | undefined)?.leave(state);
@@ -388,22 +406,21 @@ const close = (state: StageState, status: "applied" | "dropped"): void => {
     state.below = undefined;
     state.inputs = undefined;
   }
-  for (const child of state.children) {
-    close(child, "dropped");
-  }
   state.status = status;
   state.boxes = new Map();
   state.endpoints = undefined;
   retirePatches(state);
   state.rows = new Map();
   state.rowWrites = new Map();
-  state.rowRemovals = new Map();
-  state.atoms = new Set();
+  state.rowRemovals = undefined;
+  state.atoms = undefined;
   state.provenance = new Map();
   state.journal = [];
-  state.cache = new Map();
+  state.cache = undefined;
+  state.evaluating = undefined;
+  state.children = undefined;
   state.reads = undefined;
-  state.parent?.children.delete(state);
+  state.parent?.children?.delete(state);
   const release = state.release;
   state.release = undefined;
   release?.();
@@ -576,10 +593,11 @@ const evaluate = (state: StageState, read: Read, computed: ComputedValue<unknown
   const clock = state.realm.core.clock;
   const revision = chainRevision(state);
   if (state.cacheClock !== clock || state.cacheRevision !== revision) {
-    state.cache.clear();
+    state.cache?.clear();
     state.cacheClock = clock;
     state.cacheRevision = revision;
   }
+  state.cache ??= new Map();
   const cache = state.cache;
   const cached = cache.get(computed);
   if (cached !== undefined) {
@@ -588,13 +606,15 @@ const evaluate = (state: StageState, read: Read, computed: ComputedValue<unknown
     }
     return cached.value;
   }
-  if (state.evaluating.has(computed)) {
+  state.evaluating ??= new Set();
+  const evaluating = state.evaluating;
+  if (evaluating.has(computed)) {
     throw new SorusUsageError(
       "sorus/cycle",
       `sorus: ${describeSource(computed.source)} is read while a stage evaluates it (cycle)`,
     );
   }
-  state.evaluating.add(computed);
+  evaluating.add(computed);
   const computing = state.root.computing;
   state.root.computing = computed;
   try {
@@ -612,7 +632,7 @@ const evaluate = (state: StageState, read: Read, computed: ComputedValue<unknown
     throw error;
   } finally {
     state.root.computing = computing;
-    state.evaluating.delete(computed);
+    evaluating.delete(computed);
   }
 };
 
@@ -704,19 +724,6 @@ const setBox = (
   changedOverlay(state);
 };
 
-/** The rows a new patch of `collection` reads through: the nearest stage beneath that holds some, or the realm's. */
-const layerBeneath = <Key, Value>(
-  state: StageState,
-  collection: KeyedCollection<Key, Value>,
-): RowLayer<Key, Value> => {
-  const key = collection as KeyedCollection<unknown, unknown>;
-  for (let stage = beneath(state); stage !== undefined; stage = beneath(stage)) {
-    const rows = stage.rows.get(key);
-    if (rows !== undefined) return rows as RowPatch<Key, Value>;
-  }
-  return collection;
-};
-
 /** The rows of `Collection.make` this stage changes: a patch over the chain or the realm, made on its first write. */
 const stagedRows = <Key, Value>(
   state: StageState,
@@ -732,15 +739,20 @@ const stagedRows = <Key, Value>(
   const own = (): RowPatch<Key, Value> => {
     let rows = state.rows.get(key) as RowPatch<Key, Value> | undefined;
     if (rows === undefined) {
-      rows = new RowPatch<Key, Value>(layerBeneath(state, collection));
-      state.patches.push(rows as RowPatch<unknown, unknown>);
-      session.journal.step(dropPatch, state.patches, rows, undefined);
+      // The nearest patch supplies both the rows and their provenance.
       let ancestor = beneath(state);
       let below = state.parent === undefined;
-      while (ancestor !== undefined && !ancestor.rows.has(key)) {
+      let layer = ancestor?.rows.get(key);
+      while (ancestor !== undefined && layer === undefined) {
         if (ancestor.parent === undefined) below = true;
         ancestor = beneath(ancestor);
+        layer = ancestor?.rows.get(key);
       }
+      rows = new RowPatch<Key, Value>(
+        layer === undefined ? collection : (layer as RowPatch<Key, Value>),
+      );
+      state.patches.push(rows as RowPatch<unknown, unknown>);
+      session.journal.step(dropPatch, state.patches, rows, undefined);
       const inherited = ancestor?.provenance.get(key);
       // Rows a lower visible stage wrote are not this stage's writes: a read
       // of them records the base versions the copy came from.
@@ -800,6 +812,7 @@ const stagedRows = <Key, Value>(
   };
   const removed = (rowKey: Key): void => {
     if (!state.replaying) return;
+    state.rowRemovals ??= new Map();
     let keys = state.rowRemovals.get(key);
     if (keys === undefined) {
       keys = new Set();
@@ -825,7 +838,7 @@ const stagedRows = <Key, Value>(
             cell,
             current,
             value,
-            !state.rowRemovals.get(key)?.has(rowKey),
+            !state.rowRemovals?.get(key)?.has(rowKey),
             state.rowWrites.get(key)?.has(rowKey) ?? false,
           ) as Value
       : undefined,
@@ -1027,9 +1040,11 @@ const stageWriter = (state: StageState, session: Session, reader: Read): Write =
       open("write.changed");
       ownRealm(state, "write.changed", atom as unknown as { readonly realm: ObservableRealm });
       const cell = atom as AtomCell;
-      if (!state.atoms.has(cell)) {
-        state.atoms.add(cell);
-        session.journal.step(deleteMember, state.atoms, cell, undefined);
+      state.atoms ??= new Set();
+      const atoms = state.atoms;
+      if (!atoms.has(cell)) {
+        atoms.add(cell);
+        session.journal.step(deleteMember, atoms, cell, undefined);
       }
       return undefined;
     },
@@ -1150,8 +1165,9 @@ export const runRecipes = (
   } finally {
     boundary.journal.forget();
   }
-  for (const recipe of recipes) {
-    state.journal.push(recipe);
+  // A visible replay uses the original journal. A landing has no later replay.
+  if (recipes !== state.journal && !state.replaying) {
+    for (const recipe of recipes) state.journal.push(recipe);
   }
 };
 
@@ -1213,6 +1229,7 @@ const prepareLanding = (state: StageState, stack?: Stack): (() => void) => {
   return () => {
     for (const land of boxes) land();
     for (const land of rows) land();
+    if (state.atoms === undefined) return;
     for (const atom of state.atoms) {
       // A mark a visible stage showed reran its readers when it showed; the
       // change stream records it as landed all the same.
@@ -1254,10 +1271,10 @@ export const clearOverlay = (state: StageState): void => {
   retirePatches(state);
   state.rows = new Map();
   state.rowWrites = new Map();
-  state.rowRemovals = new Map();
-  state.atoms = new Set();
+  state.rowRemovals = undefined;
+  state.atoms = undefined;
   state.provenance = new Map();
-  state.cache = new Map();
+  state.cache = undefined;
   changedOverlay(state);
 };
 
@@ -1355,6 +1372,7 @@ export const openStage = (over: Realm | Stage, options?: StageOptions): Stage =>
       );
     }
     state = new StageState(parent.realm, parent, options?.name, parent.conflicts);
+    parent.children ??= new Set();
     parent.children.add(state);
   } else {
     const realm = over as ObservableRealm;
@@ -1508,7 +1526,7 @@ const readRealm = <Result>(realm: ObservableRealm, run: (read: Read) => Result):
 export const applyStage = (stage: Stage): void => {
   const state = openState(stage, "Stage.apply");
   assertUpdateCanRun(state.realm, "Stage.apply");
-  if (state.children.size > 0) {
+  if (state.children !== undefined && state.children.size > 0) {
     throw new SorusUsageError(
       "sorus/stage-child-open",
       `sorus: Stage.apply runs on ${describeStage(state)} while a child stage of it is open; apply or drop the child first`,
@@ -1667,7 +1685,7 @@ export const inspectStage = (stage: Stage): StageInspection => {
     collections: [...state.rows.keys()].map((collection) => collection.name ?? "a collection"),
     read: readNames(state),
     recipes: state.journal.length,
-    children: state.children.size,
+    children: state.children?.size ?? 0,
     visible: state.visible,
     showing: state.status === "open" && state.showing,
     failure: state.failure,

@@ -76,7 +76,7 @@ for (const kind of ["whileObserved", "fromStream"] as const) {
                   finished++;
                 }),
             );
-            yield* Effect.never;
+            return yield* Effect.never;
           });
           const observable =
             kind === "fromStream"
@@ -1049,7 +1049,7 @@ describe("whileObserved", () => {
             log.push("release");
           }),
       );
-      yield* Effect.never;
+      return yield* Effect.never;
     }).pipe(
       Effect.onInterrupt(() =>
         Effect.sync(() => {

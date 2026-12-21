@@ -21,6 +21,21 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "includeSuggestionsInTsc": false,
+        "allowedUnstableApis": [
+          "effect/cli",
+          "effect/FileSystem",
+          "effect/Path",
+          "effect/process",
+          "effect/reactivity",
+          "effect/Stdio",
+          "@effect/platform-bun"
+        ]
+      }
+    ]
   }
 }

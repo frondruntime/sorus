@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bunx vite",
     "build": "bunx vite build",
-    "typecheck": "bunx tsc -p tsconfig.json --noEmit",
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit",
     "test": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source test ./test",
     "measure": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source scripts/measure.ts"
   },

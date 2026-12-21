@@ -40,7 +40,7 @@ const application = Effect.gen(function* () {
       <p className="caption">Simulated market · Five currency pairs</p>
     </main>,
   );
-  yield* Effect.never;
+  return yield* Effect.never;
 }).pipe(Effect.provideService(RealmService, realm), Effect.scoped);
 
 const running = Effect.runFork(

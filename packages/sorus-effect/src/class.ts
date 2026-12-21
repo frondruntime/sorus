@@ -34,6 +34,7 @@ import {
   KeyedCollection,
   type ModelField,
   type ModelShape,
+  markClassInstance,
   modelShapeKey,
   ObservableRealm,
   readerNow,
@@ -665,6 +666,8 @@ export const SchemaModel =
         return ast;
       }
     }
+    // Its boxes keep their own state: a draft hands the instance out unchecked, as its type says.
+    markClassInstance(SorusClass);
     // The instance type carries ClassInstance, so a draft leaves its fields read-only, and its snapshot's data.
     return SorusClass as unknown as Schema.Class<
       Self,

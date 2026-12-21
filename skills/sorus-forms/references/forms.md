@@ -10,9 +10,8 @@ schema is an Effect Schema, a check that reaches a server is an Effect, and
 a submit is one. A form
 is plain state in a realm: boxes for what the user did, and computed values
 for everything derived from it, so every member is read with `read`. The
-package imports Effect, and is an alpha on its own version line: it is
-published under the `next` dist-tag, `@frondruntime/sorus-form@next`, and
-any alpha may change its API.
+package imports Effect and carries Sorus's version, in its 1.0 beta under
+the `next` dist-tag, `@frondruntime/sorus-form@next`.
 
 ## Example
 
@@ -122,7 +121,11 @@ const answerServer = (issues: ReadonlyArray<{ readonly field: string; readonly c
 ```
 
 `Form.bind(read, field)` reads a field into the props an input needs, with
-an id built from the form's name and the field's path. In React,
+an id built from the form's name and the field's path. The first form of a
+name in a realm starts its ids with the name; each later one adds its number
+(`sign-up-2-email`), because a form class rendered twice would otherwise bind
+one id twice, and a label's `htmlFor` would reach the first copy. `name` stays
+the field's path, so `FormData` reads it, and a `<form>` scopes it. In React,
 `useField(field)` reads the same props (see React below).
 
 ```ts

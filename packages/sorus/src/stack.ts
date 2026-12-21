@@ -342,6 +342,7 @@ export class Stack implements VisibleStack {
    * drop does.
    */
   keepMarks(state: StageState): void {
+    if (state.atoms === undefined) return;
     for (const atom of state.atoms) {
       if (this.atoms.has(atom)) this.applied.add(atom);
     }
@@ -360,16 +361,6 @@ export class Stack implements VisibleStack {
     if (root.status === "open" && !root.showing) throw root.failure;
   }
 
-  /** Links each stage up to `upTo` to the nearest showing stage beneath it. */
-  private link(upTo: number): void {
-    let below: StageState | undefined;
-    for (let index = 0; index <= upTo; index++) {
-      const stage = this.stages[index] as StageState;
-      stage.below = below;
-      if (stage.showing) below = stage;
-    }
-  }
-
   /** `Stage.update` changed a visible stage's overlay: the stages above it replay. */
   updated(state: StageState): void {
     const index = this.stages.indexOf(state);
@@ -380,47 +371,49 @@ export class Stack implements VisibleStack {
 
   /** Whether a change to the base since the stage's last replay reached something it read or wrote. */
   private stale(state: StageState): boolean {
-    if (!state.showing) return false;
-    for (const [cell, version] of state.inputs ?? []) {
-      if (cell.source.version !== version) return true;
+    if (state.inputs !== undefined) {
+      for (const [cell, version] of state.inputs) {
+        if (cell.source.version !== version) return true;
+      }
     }
-    for (const [cell, read] of state.reads ?? []) {
-      if (readVersion(cell) !== read.version) return true;
+    if (state.reads !== undefined) {
+      for (const [cell, read] of state.reads) {
+        if (readVersion(cell) !== read.version) return true;
+      }
     }
     return false;
   }
 
   /** Replays every stage up to `upTo` from the lowest one out of date. */
   private refresh(upTo: number): void {
-    this.link(upTo);
-    let from = Math.min(this.dirtyFrom, upTo + 1);
-    for (let index = 0; index < from; index++) {
-      if (this.stale(this.stages[index] as StageState)) {
-        from = index;
-        break;
+    let below: StageState | undefined;
+    let replaying = false;
+    for (let index = 0; index <= upTo; index++) {
+      const state = this.stages[index] as StageState;
+      if (!state.showing) continue;
+      // Link just before replay: a stopped stage never becomes the next
+      // stage's base, even when one update stops the whole stack.
+      state.below = below;
+      if (replaying || index >= this.dirtyFrom || this.stale(state)) {
+        replaying = true;
+        this.replay(state);
       }
+      if (state.showing) below = state;
     }
-    if (from > upTo) return;
-    for (let index = from; index <= upTo; index++) {
-      this.replay(index);
-    }
+    if (!replaying) return;
     this.changed = true;
     this.dirtyFrom = upTo + 1 < this.stages.length ? upTo + 1 : Number.POSITIVE_INFINITY;
   }
 
   /** Rules 1 to 4 for one visible stage, over the base and the showing stages below it. */
-  private replay(index: number): void {
-    const state = this.stages[index] as StageState;
-    if (!state.showing) return;
+  private replay(state: StageState): void {
     const conflict = findConflict(state);
     if (conflict !== undefined) {
       this.stop(state, conflict);
       return;
     }
     clearOverlay(state);
-    const journal = state.journal;
     const reads = state.reads;
-    state.journal = [];
     // Under "fail", the replay records what it reads apart: a box it reads
     // or writes for the first time, such as through a branch a stage below
     // now opens, joins the stage's reads at its version now, and the
@@ -430,10 +423,9 @@ export class Stack implements VisibleStack {
     state.inputs = new Map();
     let failed = true;
     try {
-      runRecipes(state, journal);
+      runRecipes(state, state.journal);
       failed = false;
     } catch (error) {
-      state.journal = journal;
       this.stop(state, error);
     } finally {
       state.reads = reads;
@@ -454,8 +446,6 @@ export class Stack implements VisibleStack {
     state.inputs = undefined;
     clearOverlay(state);
     this.changed = true;
-    // The stages above read past it from now on.
-    this.link(this.stages.length - 1);
     if (!isSorusError(error, "StageConflictError")) {
       // A guess that is never applied would hide a broken recipe for good.
       // Sent once the walk is over (`sendStackReports`): a handler that
@@ -532,7 +522,9 @@ export class Stack implements VisibleStack {
         const entry = topRows.get(collection);
         if (entry !== undefined) for (const key of keys) entry.keys.add(key);
       }
-      for (const atom of stage.atoms) atoms.add(atom);
+      if (stage.atoms !== undefined) {
+        for (const atom of stage.atoms) atoms.add(atom);
+      }
     }
     const boxes = new Map<BoxCell<unknown>, UnderBox>();
     const settle = (box: BoxCell<unknown>, value: unknown, fresh: boolean, exact = false): void => {
@@ -578,8 +570,10 @@ export class Stack implements VisibleStack {
       const entries = new Map<unknown, UnderKey>();
       for (const key of keys) {
         const before = previous?.keys.get(key);
-        const present = staged.has(key);
-        const value = present ? staged.get(key) : undefined;
+        // A collection never holds undefined. RowPatch.has would make
+        // the same walk down the layers a second time.
+        const value = staged.get(key);
+        const present = value !== undefined;
         if (before === undefined || !Object.is(before.shownValue, value)) moved = true;
         const cell =
           (collection.cellAt(key) as BoxCell<unknown> | undefined) ??

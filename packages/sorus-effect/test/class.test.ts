@@ -557,6 +557,7 @@ describe("an Effect decode with a context", () => {
       Effect.provideService(RealmService, Realm.make()),
     );
     // @ts-expect-error nothing provides GreetingService.
+    // @effect-diagnostics-next-line missingEffectContext:off
     const exit = await Effect.runPromiseExit(missing);
     expect(Exit.isFailure(exit)).toBe(true);
     expect(String(exit)).toContain("test/Greeting");

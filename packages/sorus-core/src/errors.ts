@@ -113,6 +113,7 @@ export type SorusUsageCode =
   | "sorus/call-in-recipe"
   // Drafts
   | "sorus/modify-not-draftable"
+  | "sorus/modify-in-place"
   | "sorus/draft-kept"
   | "sorus/draft-unsupported"
   | "sorus/draft-at-two-keys"

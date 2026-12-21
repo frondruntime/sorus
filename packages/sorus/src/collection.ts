@@ -38,6 +38,7 @@ import {
   type Realm,
   verifyValue,
 } from "./box.ts";
+import { markClassInstance } from "./draft.ts";
 import { equalKey, hashKey, identityHash } from "./identity.ts";
 import { deleteMember, deleteMembers, type UndoTarget } from "./journal.ts";
 import { beforeAllChange, beforeKeyChanges, type RowPatch } from "./patch.ts";
@@ -797,8 +798,9 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
       this.hold(held, key, peekCell(cell.source) as Value, previous, true);
       return;
     }
-    const present = held.has(key);
     const previous = held.get(key);
+    // Every write rejects undefined rows. One lookup answers both questions.
+    const present = previous !== undefined;
     const kept = this.landing(value, previous, present);
     if (present) {
       this.hold(held, key, kept, previous as Value, true);
@@ -907,8 +909,8 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
           }
           continue;
         }
-        const present = held.has(key);
         const previous = held.get(key);
+        const present = previous !== undefined;
         // A row the collection holds was checked when it landed.
         if (present && Object.is(value, previous)) {
           continue;
@@ -1363,8 +1365,8 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
     }
     const asked = this.rowKeyOf(value);
     const key = (asked as unknown) === 0 ? (0 as Key) : asked;
-    const present = target.rows.has(key);
     const previous = target.rows.get(key);
+    const present = previous !== undefined;
     if (present && this.mergesStaged(previous as Value, value, read, write)) {
       return;
     }
@@ -1387,10 +1389,10 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
   stagedRemove(target: StagedRows<Key, Value>, asked: Key, read: Read, write: Write): void {
     const key = (asked as unknown) === 0 ? (0 as Key) : asked;
     this.assertNotReporting("write.remove");
-    if (!target.rows.has(key)) {
+    const previous = target.rows.get(key);
+    if (previous === undefined) {
       return;
     }
-    const previous = target.rows.get(key);
     target.deleteRow(key);
     target.removeKey(key);
     this.reportTo(this.listeners, key, previous, undefined, read, write);
@@ -1408,7 +1410,9 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
     const { keys, next } = this.keyed(values);
     const held = target.rows;
     const heldOrder = target.order;
-    let changed = held.size !== count;
+    // The order already gives the count. Asking a patch for its size
+    // would walk every row again before collecting the removed keys.
+    let changed = heldOrder.length !== count;
     const written = new Set<Key>();
     for (const key of held.keys()) {
       if (!next.has(key)) written.add(key);
@@ -1416,8 +1420,8 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
     for (let index = 0; index < count; index++) {
       const key = keys[index] as Key;
       const value = values[index] as Value;
-      const present = held.has(key);
       const previous = held.get(key);
+      const present = previous !== undefined;
       if (present && this.mergesStaged(previous as Value, value, read, write)) {
         next.set(key, previous as Value);
         continue;
@@ -1637,6 +1641,7 @@ export class KeyedCollection<Key, Value> implements Collection<Key, Value>, Reco
     this.forgetAllRows();
   }
 }
+markClassInstance(KeyedCollection);
 
 // `write.restore` tells a collection by this mark, without importing the class.
 Object.defineProperty(KeyedCollection.prototype, collectionKey, { value: true });

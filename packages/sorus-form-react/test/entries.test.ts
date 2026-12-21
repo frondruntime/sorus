@@ -19,11 +19,12 @@ const importsOf = async (directory: string): Promise<ReadonlyArray<string>> => {
   return found;
 };
 
-test("the source imports the kit, sorus, sorus-react, Effect, and React alone", async () => {
+test("the source imports the kit and its internal entry, sorus, sorus-react, Effect, and React alone", async () => {
   const outside = (await importsOf("../src/")).filter((path) => !path.startsWith("./"));
   expect([...new Set(outside)].sort()).toEqual([
     "@frondruntime/sorus",
     "@frondruntime/sorus-form",
+    "@frondruntime/sorus-form/internal",
     "@frondruntime/sorus-react",
     "effect",
     "react",

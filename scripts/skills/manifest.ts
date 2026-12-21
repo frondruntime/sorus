@@ -386,7 +386,7 @@ export const skills: ReadonlyArray<Skill> = [
     name: "sorus-forms",
     title: "Forms on Sorus",
     description:
-      "Use when building a form on Sorus with @frondruntime/sorus-form (alpha), built on Effect: Form.Class, make, Form.rules, fields, groups, lists, issue codes, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state.",
+      "Use when building a form on Sorus with @frondruntime/sorus-form, built on Effect: Form.Class, make, Form.rules, fields, groups, lists, issue codes, Form.checkEffect, submit, reject, and the React hooks useForm, useField, useSubmit. For state outside a form use sorus-state.",
     claim:
       "Declares a form whose schemas are its validation, makes it from its start, gives its parts rules in the class body, shows its issues, and submits it, through `@frondruntime/sorus-form` and `@frondruntime/sorus-form-react`.",
     hub: [{ rule: 13 }],
