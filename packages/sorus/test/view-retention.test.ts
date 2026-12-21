@@ -1,6 +1,5 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Collection, Realm, Source, Stage, View } from "../src/index.ts";
-import type { ObservableRealm } from "../src/internal/index.ts";
 import { testRealm } from "../src/testing/index.ts";
 
 const collect = async () => {
@@ -20,11 +19,15 @@ test("a failed view registration leaves no row listener", () => {
   using realm = Realm.make();
   const collection = makeCollection(realm);
   const failure = new Error("Could not register the view");
-  const register = spyOn(realm as ObservableRealm, "registerView").mockImplementationOnce(() => {
-    throw failure;
-  });
+  const WeakReference = globalThis.WeakRef;
   let reads = 0;
   try {
+    globalThis.WeakRef = class<Target extends WeakKey> extends WeakReference<Target> {
+      constructor(target: Target) {
+        super(target);
+        throw failure;
+      }
+    };
     expect(() =>
       View.ordered(collection, {
         compare: () => {
@@ -34,7 +37,7 @@ test("a failed view registration leaves no row listener", () => {
       }),
     ).toThrow(failure);
   } finally {
-    register.mockRestore();
+    globalThis.WeakRef = WeakReference;
   }
 
   Realm.update(realm, (_, write) => write.upsert(collection, { id: 1 }));
