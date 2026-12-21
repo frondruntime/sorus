@@ -18,6 +18,7 @@ import {
 } from "./box.ts";
 import { collection, type KeyedCollection, listenRows } from "./collection.ts";
 import { markClassInstance } from "./draft.ts";
+import { recordModelView } from "./model-views.ts";
 import type { Box } from "./modules/box.ts";
 import type { Collection } from "./modules/collection.ts";
 import type { Computed } from "./modules/computed.ts";
@@ -482,7 +483,8 @@ class OrderedViewImpl<Key, Row> extends View implements OrderedView<Key> {
 export const ordered = <Key, Row>(
   source: Collection<Key, Row>,
   options: OrderedViewOptions<Key, Row>,
-): OrderedView<Key> => new OrderedViewImpl(realmOf(source, "View.ordered"), source, options);
+): OrderedView<Key> =>
+  recordModelView(new OrderedViewImpl(realmOf(source, "View.ordered"), source, options));
 
 // Group index
 
@@ -583,7 +585,8 @@ class GroupedViewImpl<Key, Row, Group> extends View implements GroupedView<Key, 
 export const grouped = <Key, Row, Group>(
   source: Collection<Key, Row>,
   options: GroupedViewOptions<Key, Row, Group>,
-): GroupedView<Key, Group> => new GroupedViewImpl(realmOf(source, "View.grouped"), source, options);
+): GroupedView<Key, Group> =>
+  recordModelView(new GroupedViewImpl(realmOf(source, "View.grouped"), source, options));
 
 // Totals per group
 
@@ -739,7 +742,8 @@ class TotalsViewImpl<Key, Row, Group, Total> extends View implements TotalsView<
 export const totals = <Key, Row, Group, Total>(
   source: Collection<Key, Row>,
   options: TotalsViewOptions<Key, Row, Group, Total>,
-): TotalsView<Group, Total> => new TotalsViewImpl(realmOf(source, "View.totals"), source, options);
+): TotalsView<Group, Total> =>
+  recordModelView(new TotalsViewImpl(realmOf(source, "View.totals"), source, options));
 
 // Lifecycle
 

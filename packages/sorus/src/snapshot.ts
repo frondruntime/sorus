@@ -355,6 +355,7 @@ const restoreModel = (
   data: unknown,
   path: string,
   on: Set<object>,
+  onMerged: ((source: object) => void) | undefined,
 ): void => {
   if (data === held) {
     return;
@@ -380,9 +381,11 @@ const restoreModel = (
           read((from.value as SnapshotCollection).rows),
           fieldPath,
           on,
+          onMerged,
         );
       }
     }
+    onMerged?.(data);
     return;
   }
   if (!isPlainObject(data)) {
@@ -400,7 +403,7 @@ const restoreModel = (
         throw plainFieldError(path, shape.name, field.key);
       }
     } else {
-      restoreOf(read, write, field.value, value, at(path, field.key), on);
+      restoreOf(read, write, field.value, value, at(path, field.key), on, onMerged);
     }
   }
 };
@@ -441,6 +444,7 @@ const restoreCollection = (
   data: unknown,
   path: string,
   on: Set<object>,
+  onMerged: ((source: object) => void) | undefined,
 ): void => {
   if (!Array.isArray(data)) {
     throw shapeError(path, "an array of rows", data);
@@ -468,13 +472,13 @@ const restoreCollection = (
       // A refetched row of equal plain fields merges into the held one, so its readers keep its
       // boxes and do not rerun; a row whose plain fields differ replaces it.
       if (isShaped(previous) && previous !== row && samePlainFields(previous, row)) {
-        restoreModel(read, write, previous, row, atKey(path, key), on);
+        restoreModel(read, write, previous, row, atKey(path, key), on, onMerged);
         return previous;
       }
       return row;
     }
     if (isShaped(previous)) {
-      restoreModel(read, write, previous, row, atKey(path, key), on);
+      restoreModel(read, write, previous, row, atKey(path, key), on, onMerged);
       return previous;
     }
     // A plain row held under the key stays restorable beside model rows.
@@ -493,6 +497,7 @@ const restoreOf = (
   data: unknown,
   path: string,
   on: Set<object>,
+  onMerged: ((source: object) => void) | undefined,
 ): void => {
   if (shape instanceof BoxCell) {
     write(shape as Box<unknown>, data);
@@ -507,9 +512,9 @@ const restoreOf = (
   on.add(shape);
   try {
     if (isCollection(shape)) {
-      restoreCollection(read, write, shape, data, path, on);
+      restoreCollection(read, write, shape, data, path, on, onMerged);
     } else if (isShaped(shape)) {
-      restoreModel(read, write, shape, data, path, on);
+      restoreModel(read, write, shape, data, path, on, onMerged);
     } else if (Array.isArray(shape)) {
       if (!Array.isArray(data) || data.length !== shape.length) {
         throw shapeError(path, `an array of ${shape.length}`, data);
@@ -526,7 +531,7 @@ const restoreOf = (
         if (!(index in data)) {
           throw keysError(path, [String(index)], []);
         }
-        restoreOf(read, write, shape[index], data[index], atIndex(path, index), on);
+        restoreOf(read, write, shape[index], data[index], atIndex(path, index), on, onMerged);
       }
     } else if (isPlainObject(shape)) {
       if (!isPlainObject(data)) {
@@ -542,6 +547,7 @@ const restoreOf = (
           (data as Record<PropertyKey, unknown>)[key],
           at(path, key),
           on,
+          onMerged,
         );
       }
     } else {
@@ -557,6 +563,12 @@ const restoreOf = (
  * it compares through `read`. The caller runs it in a scope that puts back
  * its writes on a throw.
  */
-export const restoreShape = (read: Read, write: Write, shape: unknown, data: unknown): void => {
-  restoreOf(read, write, shape, data, "shape", new Set());
+export const restoreShape = (
+  read: Read,
+  write: Write,
+  shape: unknown,
+  data: unknown,
+  onMerged?: (source: object) => void,
+): void => {
+  restoreOf(read, write, shape, data, "shape", new Set(), onMerged);
 };

@@ -31,6 +31,7 @@ import {
 import {
   BoxCell,
   type ClassInstance,
+  capturingModelViews,
   KeyedCollection,
   type ModelField,
   type ModelShape,
@@ -40,6 +41,7 @@ import {
   readerNow,
   repeatedKey,
   repeatedKeyMessage,
+  withModelViews,
 } from "@frondruntime/sorus/internal";
 import {
   Effect,
@@ -47,6 +49,7 @@ import {
   type Equivalence,
   Schema,
   SchemaAST,
+  SchemaGetter,
   SchemaIssue,
   SchemaTransformation,
 } from "effect";
@@ -502,6 +505,11 @@ export const SchemaModel =
     };
     const anotherModel = "declare another Model.Schema with every field it needs";
     const makeInstead = "call make, which throws the schema error, or decode";
+    const makeInstance = (
+      klass: typeof SorusClass,
+      input: Readonly<Record<string, unknown>> | undefined,
+      options: Schema.MakeOptions | undefined,
+    ) => new klass(input, options);
     class SorusClass extends BaseConstructor {
       constructor(input?: Readonly<Record<string, unknown>>, options?: Schema.MakeOptions) {
         // Effect marks the value it already checked with an option its types leave out.
@@ -618,7 +626,13 @@ export const SchemaModel =
       }
       static make(input?: Readonly<Record<string, unknown>>, options?: Schema.MakeOptions): object {
         // biome-ignore lint/complexity/noThisInStatic: `this` is the subclass the application declared, which make builds.
-        return input instanceof this ? input : new this(input, options);
+        if (input instanceof this) return input;
+        if (capturingModelViews()) {
+          // biome-ignore lint/complexity/noThisInStatic: the scope covers the subclass's initializers.
+          return withModelViews(makeInstance, this, input, options);
+        }
+        // biome-ignore lint/complexity/noThisInStatic: construct the subclass.
+        return new this(input, options);
       }
       static extend(): never {
         return sealed("extend", anotherModel);
@@ -640,12 +654,25 @@ export const SchemaModel =
           const base = baseAst(this);
           // Effect's class schema decodes its struct, then builds the instance without checking it again.
           const trusted = base.encoding?.[0]?.transformation;
-          if (base.encoding?.length !== 1 || !SchemaTransformation.isTransformation(trusted)) {
+          if (
+            base.encoding?.length !== 1 ||
+            !SchemaTransformation.isTransformation(trusted) ||
+            trusted.decode._tag !== "Transform"
+          ) {
             throw new SorusUsageError(
               "sorus-effect/schema-class-changed",
               "sorus: Schema.Class no longer builds its instance in one transformation",
             );
           }
+          const build = trusted.decode.transform as (input: unknown) => object;
+          const owned = new SchemaTransformation.Transformation(
+            SchemaGetter.transform((input) =>
+              capturingModelViews()
+                ? withModelViews(build, input, undefined, undefined)
+                : build(input),
+            ),
+            trusted.encode,
+          );
           // The class declaration alone: decoding into it checks the instance and parses nothing.
           // Another schema's `make` keeps an instance and fails anything else with `takesAnInstance`.
           const instance = Schema.make<Schema.Top>(SchemaAST.toType(base)).annotate({
@@ -659,7 +686,7 @@ export const SchemaModel =
           ast = wireObject
             .pipe(Schema.decodeTo(Schema.Struct(wireFields), noRealm as never))
             .pipe(Schema.decodeTo(wireObject, fromWire as never))
-            .pipe(Schema.decodeTo(instance, trusted as never)).ast;
+            .pipe(Schema.decodeTo(instance, owned as never)).ast;
           // biome-ignore lint/complexity/noThisInStatic: the cache is keyed by the subclass the application declared.
           astsByConstructor.set(this, ast);
         }

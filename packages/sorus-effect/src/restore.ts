@@ -3,7 +3,7 @@
  * `Model.Schema` instance, the whole hydration path for a schema model.
  */
 import { Realm } from "@frondruntime/sorus";
-import type { ObservableRealm } from "@frondruntime/sorus/internal";
+import { ModelViews, type ObservableRealm, restoreShape } from "@frondruntime/sorus/internal";
 import type { Schema } from "effect";
 import { type DecodeContext, decode } from "./decode.ts";
 
@@ -27,14 +27,39 @@ export const restore = <S extends Schema.Top>(
   const decodeInto = decode(realm, schema, ...context);
   const owner = realm as ObservableRealm;
   return (held, input) => {
-    const decoded = decodeInto(input);
-    if (owner.updateDepth > 0) {
-      owner.write.restore(held, decoded as never);
-      return undefined;
+    const views = new ModelViews();
+    const enclosingUpdate = owner.updateDepth > 0;
+    let restored = false;
+    const run = () => {
+      const decoded = views.decode(decodeInto, input);
+      const apply = () => {
+        // A view already journals its stop in its source realm. This also covers
+        // views made before this update or over a service in another realm.
+        if (views.hasViews) owner.recordUndo(() => views.disposeAll());
+        owner.assertWritable();
+        restoreShape(
+          owner.place().read,
+          owner.write,
+          held,
+          decoded,
+          views.hasViews ? (model) => views.merge(model) : undefined,
+        );
+        views.disposeMerged();
+        restored = true;
+        return undefined;
+      };
+      if (enclosingUpdate) apply();
+      else Realm.update(realm, apply);
+    };
+    try {
+      if (enclosingUpdate) owner.undoOnThrow(run);
+      else run();
+    } catch (error) {
+      // A failure while settling can reach the writer after its changes landed.
+      // Adopted views still belong to those changes.
+      if (!restored) views.disposeAll();
+      throw error;
     }
-    Realm.update(realm, (_read, write) => {
-      write.restore(held, decoded as never);
-    });
     return undefined;
   };
 };
