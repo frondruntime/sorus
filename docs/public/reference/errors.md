@@ -213,7 +213,7 @@ The calls are on [Testing](../guides/testing.md).
 
 | Error | Code | Answers |
 | --- | --- | --- |
-| `The test realm is not at rest: <problems>.` | `sorus/test-realm-not-at-rest` | A `testRealm` disposed with a watch, an autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view, a `Realm.onUpdate` listener, or a stage still running. The realm is disposed anyway, so the next use of it throws `sorus/realm-disposed`. Stop each in the test. |
+| `The test realm is not at rest: <problems>.` | `sorus/test-realm-not-at-rest` | A `testRealm` disposed with a watch, an autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view, a `Realm.onUpdate` listener, or a stage still running. The realm is disposed anyway, so the next use of it throws `sorus/realm-disposed`. Stop each in the test; a view made by the temporary instance of `Model.restore` cannot be ([Testing](../guides/testing.md)). |
 
 ### Internal
 

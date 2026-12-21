@@ -88,6 +88,8 @@ const $unreadInSupport = $unread.group("support");
 
 - Keep what `compare` and `filter` read to boxes that rarely change: a write to one `compare` reads sorts every row again, `O(n log n)`; one only `filter` reads filters again, `O(n)`; a row write is `O(log n)`.
 - The comparator and predicate `compare` and `filter` return, `groupOf`, and `project` read no observable, answer the same for a row every time, and see rows replaced, never mutated: a changed answer throws `sorus/view-out-of-step` or drifts a total silently.
+- A view lives as long as its collection, not as long as its realm: the collection holds the view's listener and the realm holds the view weakly, so a collection nothing references is collected with its views, disposed or not. A test realm is the exception: `testRealm` holds every view until `View.dispose`, so its report does not depend on garbage collection ([Testing](https://sorus.frondruntime.dev/docs/guides/testing.md)).
+- A view over a collection that outlives the view's owner needs `View.dispose`: the collection keeps the view, and what `compare`, `filter`, `groupOf`, or `project` close over, updating until the collection is collected or the realm is disposed.
 - `View.totals` needs exact arithmetic, because `add` and `subtract` must undo each other: floating-point amounts drift, so keep cents as integers or use bigints.
 - `View.grouped` copies a group's keys when one joins or leaves: a group of 10,000 keys copies 50 million keys while it fills. It fits many small groups, such as orders per customer.
 - Sort, group, and total by plain fields: a view sees rows replaced, never a write to a `Model.boxField` inside a row, so a sum over a box field is a `Computed.make`.

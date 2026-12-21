@@ -109,7 +109,8 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
    Never weaken a schema box's check for speed.
 5. **A derived value is a `$` property in the class body:**
    `readonly $total = Computed.make(this.realm, (read) => ...)`. A plain getter has
-   no `read` to call; a method that takes `read` is not cached.
+   no `read` to call; a method that takes `read` is not cached. A replaced
+   row's computed values need no disposal.
 6. **A model is a class with `$` fields, and writes through its methods.**
    - Without Effect, it extends `Model`:
      `class Todo extends Model { readonly $done = Box.make(this.realm, false) }`,
@@ -144,8 +145,11 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
      `View.totals` with integer or bigint arithmetic. A `Computed.make` that
      sorts `$items.rows` sorts every row on each change. Callbacks are a
      function of the row, which is never changed after it is written; the
-     view is made once on its owner and disposed with `View.dispose` where
-     the owner ends.
+     view is made once on its owner. A view over a collection that outlives
+     the owner is disposed with `View.dispose` where the owner ends, or the
+     collection keeps it updating. A view over the owner's own collection is
+     collected with it: the realm holds a view weakly. A `testRealm` holds
+     every view until `View.dispose`.
    - Any other value kept a row at a time over a collection is a box written by
      `Collection.onRowChange($items, (change, read, write) => ...)`, which runs in the
      writer's update. A `Computed.make` that reduces `$items.rows` reruns over
@@ -381,8 +385,11 @@ const Row = memo(function Row({ todo }: { readonly todo: Todo }) {
   with `using realm = testRealm()` and records what a select changed to
   with `using values = record(realm, select)`, both from
   `@frondruntime/sorus/testing`; the realm's dispose throws if a watch, an
-  autorun, a `Source.observe`, a `Collection.onRowChange` listener, or a
-  stage is still running, and disposes the realm either way. An autorun,
+  autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view,
+  a `Realm.onUpdate` listener, or a stage is still running, and disposes the
+  realm either way. `Model.restore` of a model that makes a view fails that
+  check, since its temporary instance cannot be disposed: test it in a
+  `Realm.make` realm. An autorun,
   a watch with its own effect, or a `Source.observe` is held with
   `using _ = held(stop)`, so a failed assertion still stops it.
   `retainedKeys($items)` names the keys a collection still keeps something

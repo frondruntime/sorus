@@ -696,7 +696,8 @@ there too.
       whether read or not, so a read after hours of quiet is current
       without an `O(n log n)` rebuild. `Realm.dispose` disposes it,
       `testRealm` reports one left open, and a read through a disposed view
-      throws `sorus/view-disposed`.
+      throws `sorus/view-disposed`. Amended by 91: the collection keeps a
+      view, and the realm holds it weakly.
     - A view is refused while an open stage holds writes to its collection
       (`sorus/view-staged-rows`): its listener hears the realm's rows, and
       would miss the staged ones.
@@ -1689,6 +1690,29 @@ there too.
     - `1.0.0-rc.0` waits for three dated proofs: an application on Frond's
       beta for a week, the forms in an application including React Native,
       and Hermes numbers against the budget.
+
+91. **A realm holds a view weakly** (2026-12-21). An application
+    migrating to `1.0.0-beta.0` found that an undisposed view kept its
+    collection and rows until `Realm.dispose`. `Model.restore` decodes a
+    temporary instance, which makes the model's views, and hands out no
+    reference to dispose them by, so each restore kept one instance. Classed
+    by ruling 67 as a bug: `Model.restore` is a documented call. The
+    collection holds a view's listener, so the realm's registration of the
+    view is a `WeakRef` to its stop. Collected entries are swept when views
+    are registered and when the realm is disposed; `Realm.dispose` stops the
+    live ones, newest first. `Collection.onRowChange` listeners, autoruns,
+    and stages stay strongly held, because the realm is what a caller who
+    dropped the stop function still ends them by. Amends 63.
+    - `testRealm` holds views strongly, so it reports every view not
+      disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
+    - Alternative: `testRealm` reports only the views still reachable. The
+      report would change with when the garbage collector ran.
+    - Cost: a view a model makes has no handle after `Model.restore`, so a
+      test of such a restore in a `testRealm` fails its dispose, and runs in
+      a `Realm.make` realm instead. A view over a collection that outlives
+      its owner still needs `View.dispose`.
+    - Alternative for the model: `Model.restore` disposes the decoded tree.
+      New rows are adopted from it, and their views must stay open.
 
 ## Build slices
 
