@@ -1777,7 +1777,7 @@ export const listenRows = <Key, Value>(
               listening();
               onStopped();
             };
-      stop = realm.register(label, remove);
+      stop = view ? realm.registerView(label, remove) : realm.register(label, remove);
       realm.recordUndo(stop);
       keyed.replay(listener);
     });
