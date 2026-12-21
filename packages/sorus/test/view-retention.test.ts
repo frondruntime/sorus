@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Collection, Realm, Source, Stage, View } from "../src/index.ts";
+import type { ObservableRealm } from "../src/internal/index.ts";
 import { testRealm } from "../src/testing/index.ts";
 
 const collect = async () => {
@@ -14,6 +15,31 @@ const makeCollection = (realm: Realm) =>
 
 const makeView = (collection: ReturnType<typeof makeCollection>) =>
   View.ordered(collection, { compare: () => (left, right) => left.id - right.id });
+
+test("a failed view registration leaves no row listener", () => {
+  using realm = Realm.make();
+  const collection = makeCollection(realm);
+  const failure = new Error("Could not register the view");
+  const register = spyOn(realm as ObservableRealm, "registerView").mockImplementationOnce(() => {
+    throw failure;
+  });
+  let reads = 0;
+  try {
+    expect(() =>
+      View.ordered(collection, {
+        compare: () => {
+          reads++;
+          return (left, right) => left.id - right.id;
+        },
+      }),
+    ).toThrow(failure);
+  } finally {
+    register.mockRestore();
+  }
+
+  Realm.update(realm, (_, write) => write.upsert(collection, { id: 1 }));
+  expect(reads).toBe(0);
+});
 
 test("a dropped collection and its undisposed view are collectible in a live realm", async () => {
   using realm = Realm.make();
