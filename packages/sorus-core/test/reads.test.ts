@@ -156,6 +156,80 @@ describe("observed cache validity", () => {
 });
 
 describe("wide nested reads", () => {
+  test("dropping one tail read leaves the shared links in place", () => {
+    const graph = new Graph();
+    const branch = graph.cell(true);
+    const extra = graph.cell(1);
+    const cells = Array.from({ length: 128 }, () => graph.cell(1));
+    const sum = graph.derived(() => {
+      const include = readCell(branch);
+      let total = 0;
+      for (const cell of cells) total += readCell(cell);
+      return include ? total + readCell(extra) : total;
+    });
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(sum),
+      (value) => seen.push(value),
+    );
+    const counted = countTraversals(sum);
+    writeCell(branch, false);
+    // One walk of the prefix, plus the branch and tail bookkeeping.
+    expect(counted.traversals).toBeLessThanOrEqual(cells.length + 5);
+    expect(observerCount(extra)).toBe(0);
+    for (const cell of cells) expect(observerCount(cell)).toBe(1);
+    writeCell(extra, 4);
+    writeCell(branch, true);
+    expect(seen).toEqual([128, 132]);
+    stop();
+    expectAtRest(graph);
+  });
+
+  test("switching and restoring one read reuses the shared tail during each run", () => {
+    const graph = new Graph();
+    const branch = graph.cell(false);
+    const initial = branch.version;
+    const left = graph.cell(1);
+    const right = graph.cell(1);
+    const cells = Array.from({ length: 128 }, () => graph.cell(1));
+    const edges: DependencyEdge[] = [];
+    let replacements = 0;
+    const sum = graph.derived(() => {
+      let total = readCell(readCell(branch) ? right : left);
+      for (const [index, cell] of cells.entries()) {
+        total += readCell(cell);
+        // Reconciliation can restore the original edge after the run.
+        const edge = graph.active?.cursor;
+        if (!edge) throw new Error("missing edge");
+        if (edges[index] === undefined) edges.push(edge);
+        else if (edges[index] !== edge) replacements++;
+      }
+      return total;
+    });
+    const seen: number[] = [];
+    const stop = graph.watch(
+      () => readDerived(sum),
+      (value) => seen.push(value),
+    );
+    graph.batch(() => {
+      writeCell(branch, true);
+      expect(readDerived(sum)).toBe(129);
+      expect(observerCount(left)).toBe(0);
+      expect(observerCount(right)).toBe(1);
+      restoreCell(branch, false, initial);
+      expect(readDerived(sum)).toBe(129);
+    });
+    expect(observerCount(left)).toBe(1);
+    expect(observerCount(right)).toBe(0);
+    expect(replacements).toBe(0);
+    writeCell(right, 2);
+    writeCell(left, 3);
+    expect(seen).toEqual([131]);
+    stop();
+    for (const cell of cells) expect(observerCount(cell)).toBe(0);
+    expectAtRest(graph);
+  });
+
   test("a failed reordered run checks each nested read in linear work and keeps its unread tail", () => {
     const graph = new Graph(() => {});
     const width = 512;

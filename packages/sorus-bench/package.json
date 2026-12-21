@@ -7,7 +7,7 @@
   "scripts": {
     "bench": "bun --conditions=source src/cli.ts",
     "test": "bun --conditions=source test ./test",
-    "typecheck": "bunx tsc -p tsconfig.json --noEmit"
+    "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@effect/platform-bun": "4.1.0",

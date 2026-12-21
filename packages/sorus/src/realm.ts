@@ -30,6 +30,7 @@ import {
   names,
   type ValueOptions,
 } from "./box.ts";
+import { markClassInstance } from "./draft.ts";
 import { equalKey, hashKey, identityHash } from "./identity.ts";
 import { Journal, runUndo, type UndoTarget } from "./journal.ts";
 import type { Atom } from "./modules/atom.ts";
@@ -636,6 +637,7 @@ export class ObservableRealm implements Realm {
     }
   }
 }
+markClassInstance(ObservableRealm);
 
 /** Sends the errors that stopped visible stages to `onError`, oldest first, each once. */
 export const sendStackReports = (realm: ObservableRealm): void => {

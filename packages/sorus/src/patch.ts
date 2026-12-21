@@ -96,37 +96,23 @@ export class RowPatch<Key, Value> implements ReadonlyMap<Key, Value>, RowLayer<K
     // A key missing from `saved` was missing beneath: `beneath` is gone, so it reads as absent.
   }
 
-  /** The row `key` shows beneath this patch's own writes. */
-  private under(key: Key): { readonly present: boolean; readonly row: Value | undefined } {
-    const saved = this.saved;
-    if (saved !== undefined && saved.has(key)) {
-      const row = saved.get(key);
-      return row === absentRow ? missingUnder : { present: true, row: row as Value };
-    }
-    const beneath = this.beneath;
-    if (beneath === undefined) return missingUnder;
-    const rows = beneath.rowsNow();
-    return rows.has(key) ? { present: true, row: rows.get(key) } : missingUnder;
-  }
-
   get(key: Key): Value | undefined {
-    const own = this.own;
-    if (own.has(key)) {
-      const row = own.get(key);
-      return row === removedRow ? undefined : (row as Value);
+    // Collection rows cannot be undefined. A saved absence or a removal
+    // ends the search just as a row does, even over a later base write.
+    let patch: RowPatch<Key, Value> = this;
+    for (;;) {
+      const own = patch.own.get(key);
+      if (own !== undefined) return own === removedRow ? undefined : own;
+      const saved = patch.saved?.get(key);
+      if (saved !== undefined) return saved === absentRow ? undefined : saved;
+      const beneath = patch.beneath;
+      if (!(beneath instanceof RowPatch)) return beneath?.rowsNow().get(key);
+      patch = beneath;
     }
-    const saved = this.saved;
-    if (saved !== undefined && saved.has(key)) {
-      const row = saved.get(key);
-      return row === absentRow ? undefined : (row as Value);
-    }
-    return this.beneath?.rowsNow().get(key);
   }
 
   has(key: Key): boolean {
-    const own = this.own;
-    if (own.has(key)) return own.get(key) !== removedRow;
-    return this.under(key).present;
+    return this.get(key) !== undefined;
   }
 
   /** The rows as this patch shows them: for a patch over it. */
@@ -155,16 +141,15 @@ export class RowPatch<Key, Value> implements ReadonlyMap<Key, Value>, RowLayer<K
   /** Lets go of the layer beneath once no patch reads through this one. */
   retire(): void {
     this.retired = true;
-    this.leaveIfUnread();
-  }
-
-  private leaveIfUnread(): void {
-    if (!this.retired || (this.patches !== undefined && this.patches.size > 0)) return;
-    const beneath = this.beneath;
-    if (beneath === undefined) return;
-    this.beneath = undefined;
-    beneath.patches?.delete(this);
-    if (beneath instanceof RowPatch) beneath.leaveIfUnread();
+    let patch: RowPatch<Key, Value> = this;
+    while (patch.retired && !patch.patches?.size) {
+      const beneath = patch.beneath;
+      if (beneath === undefined) return;
+      patch.beneath = undefined;
+      beneath.patches?.delete(patch);
+      if (!(beneath instanceof RowPatch)) return;
+      patch = beneath;
+    }
   }
 
   get size(): number {
@@ -173,41 +158,58 @@ export class RowPatch<Key, Value> implements ReadonlyMap<Key, Value>, RowLayer<K
     return size;
   }
 
+  /**
+   * Fold each layer's writes bottom first without copying the base map.
+   * A removed key that returns belongs at the end, even if it began in
+   * the base. Each layer restores saved keys before adding its new keys.
+   */
   *entries(): MapIterator<[Key, Value]> {
-    const own = this.own;
-    const saved = this.saved;
-    const beneath = this.beneath?.rowsNow();
-    // The rows beneath in their order, as a copy would hold them, then the keys beneath lost, then the keys added.
-    if (beneath !== undefined) {
-      for (const [key, row] of beneath) {
-        if (own.has(key)) {
+    // A whole replacement already owns the entire order. Stream it
+    // directly instead of indexing all its rows a second time.
+    if (this.beneath === undefined && !this.saved?.size) {
+      for (const [key, row] of this.own) {
+        if (row !== removedRow) yield [key, row];
+      }
+      return;
+    }
+    const layers: Array<RowPatch<Key, Value>> = [];
+    let layer: RowLayer<Key, Value> | undefined = this;
+    while (layer instanceof RowPatch) {
+      layers.push(layer);
+      layer = layer.beneath;
+    }
+    const base = layer?.rowsNow();
+    const changed = new Map<Key, Value | typeof removedRow>();
+    const added = new Map<Key, Value>();
+    const put = (key: Key, value: Value | typeof removedRow | typeof absentRow): void => {
+      if (value === removedRow || value === absentRow) {
+        changed.set(key, removedRow);
+        added.delete(key);
+      } else if (changed.get(key) === removedRow || !base?.has(key)) {
+        added.set(key, value);
+      } else {
+        changed.set(key, value);
+      }
+    };
+    for (let index = layers.length - 1; index >= 0; index--) {
+      const { saved, own } = layers[index] as RowPatch<Key, Value>;
+      if (saved !== undefined) {
+        for (const [key, kept] of saved) {
           const mine = own.get(key);
-          if (mine !== removedRow) yield [key, mine as Value];
-        } else if (saved !== undefined && saved.has(key)) {
-          const kept = saved.get(key);
-          if (kept !== absentRow) yield [key, kept as Value];
-        } else {
-          yield [key, row];
+          put(key, mine === undefined ? kept : mine);
         }
       }
-    }
-    if (saved !== undefined) {
-      for (const [key, kept] of saved) {
-        if (beneath !== undefined && beneath.has(key)) continue;
-        if (own.has(key)) {
-          const mine = own.get(key);
-          if (mine !== removedRow) yield [key, mine as Value];
-        } else if (kept !== absentRow) {
-          yield [key, kept as Value];
-        }
+      for (const [key, value] of own) {
+        if (!saved?.has(key)) put(key, value);
       }
     }
-    for (const [key, mine] of own) {
-      if (mine === removedRow) continue;
-      if (beneath !== undefined && beneath.has(key)) continue;
-      if (saved !== undefined && saved.has(key)) continue;
-      yield [key, mine as Value];
+    if (base !== undefined) {
+      for (const [key, row] of base) {
+        const value = changed.get(key);
+        if (value !== removedRow) yield [key, value === undefined ? row : value];
+      }
     }
+    yield* added;
   }
 
   *keys(): MapIterator<Key> {
@@ -226,8 +228,6 @@ export class RowPatch<Key, Value> implements ReadonlyMap<Key, Value>, RowLayer<K
     for (const [key, row] of this.entries()) callback(row, key, this);
   }
 }
-
-const missingUnder = { present: false, row: undefined } as const;
 
 /**
  * A stage's key order without a copy: the order beneath, which nobody

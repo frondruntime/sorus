@@ -258,7 +258,12 @@ export const writeIn = (owner: ObservableRealm): Write => {
     return writer;
   };
   const writeBox = <Value>(box: Box<Value>, value: Value): undefined => {
-    ownBox("write", box).write(value);
+    // As in readIn, check ownership here to save a call per write on Hermes.
+    const cell = box as BoxCell<Value>;
+    if (cell.realm !== owner) {
+      throw otherRealmError("write", cell.source, cell.realm, owner);
+    }
+    cell.write(value);
     return undefined;
   };
   const writeEndpoint = (box: Box<unknown>, value: unknown): void => {

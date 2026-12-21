@@ -3,7 +3,7 @@
 Sorus is glitch-free reactive state for applications, and an opt-in
 package, `sorus-effect`, for Effect Schema classes for checked data. Frond, built on it, uses it in place of MobX as its
 reactive sync layer; that is Frond's goal, not Sorus's pitch. Its first
-release was 0.0.1; it stays before 1.0, so its API may still change. It is not tied to
+release was 0.0.1; it is in its 1.0 beta (ruling 90), so its API may still change. It is not tied to
 Frond and imports nothing from it.
 
 - `README.md`: what it is, the packages, and the commands. The API is on
@@ -40,8 +40,7 @@ Frond and imports nothing from it.
   `Program.whileObserved`), `src/stage.ts` `Stage.scoped`.
 - `packages/sorus-react`: `useValue`, `useValues`, `useSelect`, `useRealm`,
   and `RealmProvider`.
-- `packages/sorus-form`: forms, an alpha on its own version line
-  (`0.1.0-alpha.x`, the `next` dist-tag, ruling 86). `src/declare.ts` the
+- `packages/sorus-form`: forms, on Sorus's one version line (ruling 90). `src/declare.ts` the
   declarations and their types, `src/state.ts` `Form.rules` and
   `Form.checkEffect`, `src/decoding.ts` the runner behind decoding and
   Effect checks, `src/lifetime.ts` what `Form.dispose` interrupts,

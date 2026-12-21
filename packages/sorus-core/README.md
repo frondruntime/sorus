@@ -15,7 +15,7 @@ An application installs `@frondruntime/sorus`, not this package: the graph
 has no realm, no `Realm.update`, and no models, collections, views, or
 stages. This package is for code that builds on the graph itself;
 `@frondruntime/sorus` builds its boxes on it, and
-`@frondruntime/sorus-react` its hooks. Sorus is before 1.0: any release may
+`@frondruntime/sorus-react` its hooks. Sorus is in its 1.0 beta: any beta may
 change the API. It was called Pinna through 0.2.1.
 
 ## Packages

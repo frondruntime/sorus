@@ -8,8 +8,8 @@ one way to write, and errors instead of silent misuse. Sorus was called Pinna th
 `@frondruntime/sorus` and `@frondruntime/sorus-react` import nothing from
 Effect. Effect Schema support is a separate, opt-in package,
 `@frondruntime/sorus-effect`, for an application already on Effect; an
-application without Effect never installs it. Sorus is before 1.0, with one
-application built on it so far: see [Status](#status).
+application without Effect never installs it. Sorus is in its 1.0 beta, with
+one application built on it so far: see [Status](#status).
 
 ## Built for agents
 
@@ -116,8 +116,8 @@ Effect, `Stage.scoped` does both.
 | `@frondruntime/sorus-effect` | Every name of `sorus`, plus boxes and collections that check each write against an Effect schema (`Box.schema`, `Model.Schema`), models decoded from the wire (`Model.decode`), and Effect programs that react to state. `effect` is a peer dependency. |
 | `@frondruntime/sorus-react` | `useValue`, `useValues`, `useSelect`, `useRealm`, and `RealmProvider`: hooks that rerender a component when what it read changes. |
 | `@frondruntime/sorus-core` | The graph the other packages build on, with no runtime dependencies. For code that builds on the graph itself. |
-| `@frondruntime/sorus-form` (alpha) | Forms whose Effect schemas are their validation: fields, groups, and lists stated in one class body, issues as codes, and a submit that holds the form. `effect` is a peer dependency. On its own version line, under the `next` dist-tag. |
-| `@frondruntime/sorus-form-react` (alpha) | `useForm`, `useField`, `usePartState`, `useSubmit`, `FormProvider`, and `useFormContext` for forms in React. Under the `next` dist-tag. |
+| `@frondruntime/sorus-form` | Forms whose Effect schemas are their validation: fields, groups, and lists stated in one class body, issues as codes, and a submit that holds the form. `effect` is a peer dependency. |
+| `@frondruntime/sorus-form-react` | `useForm`, `useField`, `usePartState`, `useSubmit`, `FormProvider`, and `useFormContext` for forms in React. |
 
 ## Install
 
@@ -135,28 +135,30 @@ With React, where `sorus` and React 19 or later are peer dependencies:
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-react` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-react` |
-| pnpm | `pnpm add @frondruntime/sorus @frondruntime/sorus-react` |
-| Yarn | `yarn add @frondruntime/sorus @frondruntime/sorus-react` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| pnpm | `pnpm add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| Yarn | `yarn add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
 
 Optionally, with Effect Schema (`sorus-effect`), where `sorus` and `effect` 4.1
 or a later 4.x are peer dependencies:
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| pnpm | `pnpm add @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| Yarn | `yarn add @frondruntime/sorus @frondruntime/sorus-effect effect` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| pnpm | `pnpm add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| Yarn | `yarn add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
 
-Forms, an alpha on their own version line (any alpha may change the API),
-install from the `next` dist-tag:
+Forms, with Effect and React:
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-react @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-react @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
+
+The beta installs from the `next` dist-tag; without `@next`, a package
+manager installs 0.4.1, the last release before it.
 
 Agent skills for a coding agent that writes an application on Sorus, one
 per task, from [`skills/`](skills):
@@ -235,7 +237,7 @@ each figure; the React Native figures predate the 0.2 core.
 | `packages/sorus` | Boxes, computed values, updates, and the keyed collection, with no Effect; `AGENTS.md` there ships with the package. |
 | `packages/sorus-effect` | Sorus on Effect Schema: `Box.schema`, `Model.Schema`, `Model.decode`, and the Effect programs. |
 | `packages/sorus-react` | The hooks and `RealmProvider`. |
-| `packages/sorus-form`, `packages/sorus-form-react` | Forms on Effect Schema and their React hooks, an alpha line. |
+| `packages/sorus-form`, `packages/sorus-form-react` | Forms on Effect Schema and their React hooks. |
 | `packages/sorus-bench` | Speed and conformance against alien-signals, MobX, and Legend State on Node and Hermes. Private. |
 | `apps/playground` | The demo app, and in `src/docs` the samples the site prints. |
 | `apps/site` | The documentation site, built from `docs/public`. |
@@ -289,8 +291,10 @@ release-please and publishes nothing.
 
 ## Status
 
-Sorus is before 1.0. Any release before 1.0 may change the API, and none
-promises compatibility with the one before; a migration ships as a codemod.
+Sorus is at `1.0.0-beta`: the feature set is the one meant for 1.0, and a
+beta may still change the API, each change listed in its package's changelog.
+Every published package, the forms included, carries one version and
+publishes under the `next` dist-tag until 1.0.0.
 One application builds on it so far. Its performance budget, the public layer
 within 2× of alien-signals' time on Hermes and the graph core within 1.6×,
 is set for 1.0, and make and dispose sits just over it today (2.1×).

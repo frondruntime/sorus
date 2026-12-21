@@ -28,6 +28,7 @@ import {
   type MakeArguments,
   type Part,
 } from "@frondruntime/sorus-form";
+import { withIdKey } from "@frondruntime/sorus-form/internal";
 import { useRealm, useValue } from "@frondruntime/sorus-react";
 import { Cause, Effect, Exit } from "effect";
 import {
@@ -37,6 +38,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -147,10 +149,17 @@ export function useForm<Self extends AnyForm>(
   ...rest: MakeArguments<FieldsOf<Self>, DependenciesOf<Self>, Followed<Self>>
 ): Self {
   const realm = useRealm();
+  // React's id as it is: unique per component across roots and their
+  // identifierPrefix, which any rewriting of its characters could lose.
+  const idKey = useId();
+  // Each form this component makes starts its ids with the component's key,
+  // which a server render and the client's hydration agree on.
   const make = (): Made => ({
-    form: (Class as unknown as { make(realm: Realm, ...rest: ReadonlyArray<unknown>): Self }).make(
-      realm,
-      ...rest,
+    form: withIdKey(idKey, () =>
+      (Class as unknown as { make(realm: Realm, ...rest: ReadonlyArray<unknown>): Self }).make(
+        realm,
+        ...rest,
+      ),
     ),
     Class,
     rest,

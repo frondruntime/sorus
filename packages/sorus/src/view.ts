@@ -17,6 +17,7 @@ import {
   nameSource,
 } from "./box.ts";
 import { collection, type KeyedCollection, listenRows } from "./collection.ts";
+import { markClassInstance } from "./draft.ts";
 import type { Box } from "./modules/box.ts";
 import type { Collection } from "./modules/collection.ts";
 import type { Computed } from "./modules/computed.ts";
@@ -140,6 +141,7 @@ abstract class View {
     );
   }
 }
+markClassInstance(View);
 
 // Ordered view
 

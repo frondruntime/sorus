@@ -267,8 +267,8 @@ export const publish = (dryRun: boolean): Effect.Effect<void, ReleaseError, Serv
           if (!pending.includes(published)) {
             continue;
           }
-          // Each line takes the dist-tag of its own version: the forms' alpha
-          // goes to `next` while the core's release stays on `latest`.
+          // Each package takes the dist-tag of its own version: a prerelease
+          // goes to `next`, a release to `latest`.
           const tag = distTagOf(versionOf(published));
           yield* Console.log(`${published.name}@${versionOf(published)}: dist-tag ${tag}`);
           yield* attachedOrFail(

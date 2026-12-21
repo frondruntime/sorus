@@ -4,8 +4,9 @@
  * (an observable store React Native teams pick today). Hosts run it:
  * `graph.ts` on Bun, `hermes-graph.ts` on Hermes.
  *
- * The first six scenarios follow js-reactivity-benchmark's shapes; the last
- * three are borrowed from rere-benchmark's (`docs/performance.md`). Every
+ * The first six scenarios follow js-reactivity-benchmark's shapes. The next
+ * three are borrowed from rere-benchmark's (`docs/performance.md`). The
+ * last changes one dependency before a long run of shared reads. Every
  * library is driven through the same small interface, so each pays the same
  * wrapper calls.
  *
@@ -533,6 +534,30 @@ export const measure = (make: () => Library, host: Host, from = 0): Measurement 
       }
       // 7919 is prime to 10,000, so each write lands on a different row.
       expect(runs, 1000, "one write among 10k");
+    };
+  });
+
+  scenario("one branch before 1000 shared reads, flip ×100", () => {
+    const library = make();
+    const flag = library.source(false);
+    const left = library.source(1);
+    const right = library.source(2);
+    const shared = Array.from({ length: 1000 }, () => library.source(1));
+    const sum = library.computed(() => {
+      let total = (flag.get() ? right : left).get();
+      for (const source of shared) total += source.get();
+      return total;
+    });
+    let seen = 0;
+    library.watch(sum, (value) => {
+      seen = value;
+    });
+    return () => {
+      for (let index = 0; index < 100; index++) {
+        const selectRight = index % 2 === 0;
+        library.batch(() => flag.set(selectRight));
+        expect(seen, selectRight ? 1002 : 1001, "shared reads");
+      }
     };
   });
 

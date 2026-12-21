@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Realm } from "@frondruntime/sorus";
 import { testRealm } from "@frondruntime/sorus/testing";
 import { RealmService, Source } from "@frondruntime/sorus-effect";
-import { Effect, Logger } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { makeDesk } from "../src/client/desk.ts";
 import { feed, wireTrade } from "./feed.ts";
@@ -47,13 +47,15 @@ test("snapshot and topic trades are checked individually; malformed trades are l
   }).pipe(
     Effect.provideService(RealmService, realm),
     Effect.scoped,
-    Effect.provide(TestClock.layer()),
     Effect.provide(
-      Logger.layer([
-        Logger.make((options) => {
-          warnings.push(options.message);
-        }),
-      ]),
+      Layer.mergeAll(
+        TestClock.layer(),
+        Logger.layer([
+          Logger.make((options) => {
+            warnings.push(options.message);
+          }),
+        ]),
+      ),
     ),
     Effect.runPromise,
   );
@@ -148,13 +150,15 @@ test("malformed and mismatched execution responses are logged and never become b
   }).pipe(
     Effect.provideService(RealmService, realm),
     Effect.scoped,
-    Effect.provide(TestClock.layer()),
     Effect.provide(
-      Logger.layer([
-        Logger.make((options) => {
-          warnings.push(options.message);
-        }),
-      ]),
+      Layer.mergeAll(
+        TestClock.layer(),
+        Logger.layer([
+          Logger.make((options) => {
+            warnings.push(options.message);
+          }),
+        ]),
+      ),
     ),
     Effect.runPromise,
   );

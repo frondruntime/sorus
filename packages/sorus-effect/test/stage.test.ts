@@ -443,9 +443,11 @@ describe("withStage", () => {
       name: "child",
     });
     // @ts-expect-error A child inherits the root's conflicts option.
+    // @effect-diagnostics-next-line floatingEffect:off
     Stage.scoped(parent, () => Effect.void, { conflicts: "fail" });
     const options: StageOptions = { name: "child", conflicts: "fail" };
     // @ts-expect-error A named options variable cannot override the root either.
+    // @effect-diagnostics-next-line floatingEffect:off
     Stage.scoped(parent, () => Effect.void, options);
     expect(Effect.runSync(root)).toBe(1);
     expect(Effect.runSync(child)).toBe(2);

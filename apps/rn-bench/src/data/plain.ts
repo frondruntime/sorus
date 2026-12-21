@@ -77,7 +77,14 @@ export const toPlainTicks = (json: unknown): ReadonlyArray<PlainTick> =>
     updatedAt: new Date(tick.updatedAt),
   }));
 
-export const equalBig = (previous: Big, next: Big): boolean => previous.eq(next);
+export const equalBig = (previous: Big, next: Big): boolean => {
+  // Big.eq copies its argument. Most ticks change the last significant
+  // digit. Equal decimals have identical normalized coefficient digits.
+  const a = previous.c;
+  const b = next.c;
+  if (a.length !== b.length || a[a.length - 1] !== b[b.length - 1]) return false;
+  return previous.eq(next);
+};
 
 export const equalDate = (previous: Date, next: Date): boolean =>
   previous.getTime() === next.getTime();

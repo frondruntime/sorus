@@ -20,32 +20,44 @@
   "packages": {
     "packages/sorus-core": {
       "package-name": "@frondruntime/sorus-core",
-      "component": "sorus-core"
+      "component": "sorus-core",
+      "versioning": "prerelease",
+      "prerelease-type": "beta",
+      "prerelease": true
     },
     "packages/sorus": {
       "package-name": "@frondruntime/sorus",
-      "component": "sorus"
+      "component": "sorus",
+      "versioning": "prerelease",
+      "prerelease-type": "beta",
+      "prerelease": true
     },
     "packages/sorus-effect": {
       "package-name": "@frondruntime/sorus-effect",
-      "component": "sorus-effect"
+      "component": "sorus-effect",
+      "versioning": "prerelease",
+      "prerelease-type": "beta",
+      "prerelease": true
     },
     "packages/sorus-react": {
       "package-name": "@frondruntime/sorus-react",
-      "component": "sorus-react"
+      "component": "sorus-react",
+      "versioning": "prerelease",
+      "prerelease-type": "beta",
+      "prerelease": true
     },
     "packages/sorus-form": {
       "package-name": "@frondruntime/sorus-form",
       "component": "sorus-form",
       "versioning": "prerelease",
-      "prerelease-type": "alpha",
+      "prerelease-type": "beta",
       "prerelease": true
     },
     "packages/sorus-form-react": {
       "package-name": "@frondruntime/sorus-form-react",
       "component": "sorus-form-react",
       "versioning": "prerelease",
-      "prerelease-type": "alpha",
+      "prerelease-type": "beta",
       "prerelease": true
     }
   },
@@ -57,12 +69,14 @@
     {
       "type": "linked-versions",
       "groupName": "sorus",
-      "components": ["sorus-core", "sorus", "sorus-effect", "sorus-react"]
-    },
-    {
-      "type": "linked-versions",
-      "groupName": "sorus-form",
-      "components": ["sorus-form", "sorus-form-react"]
+      "components": [
+        "sorus-core",
+        "sorus",
+        "sorus-effect",
+        "sorus-react",
+        "sorus-form",
+        "sorus-form-react"
+      ]
     }
   ]
 }

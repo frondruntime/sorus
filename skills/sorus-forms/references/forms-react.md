@@ -99,7 +99,10 @@ const TextInput = ({
   dependencies is a `$initial` rule, which the form reads live.
   `<Activity mode="hidden">` removes effects, so hiding disposes the form
   and showing makes a new, empty one; a form that outlives a hide is made
-  above the `Activity` and handed down with `FormProvider`.
+  above the `Activity` and handed down with `FormProvider`. Its form's ids
+  carry the component's `useId`, as React gives it, after the form's name
+  (`sign-up-_r_0_-email`), so one form class rendered twice binds distinct
+  ids, and a server render and the client's hydration bind the same ones.
 - `FormProvider` and `useFormContext(Class)` hand a form down; the lookup
   passes over providers of other classes.
 - `useField(field)` answers `Form.bind`'s props and rerenders once per

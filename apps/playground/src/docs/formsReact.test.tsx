@@ -22,7 +22,8 @@ test("the page makes its form, the input reads it from context, and a submit sho
   );
   const input = container.querySelector("input") as HTMLInputElement;
   expect(container.querySelectorAll("input").length).toBe(3);
-  expect(input.id).toBe("sign-up-email");
+  // The name, the component's useId, and the path: unique when the page renders the form twice.
+  expect(input.id).toMatch(/^sign-up-.+-email$/);
   expect(input.getAttribute("aria-invalid")).toBe("false");
   await act(async () => {
     (container.querySelector("button") as HTMLButtonElement).click();

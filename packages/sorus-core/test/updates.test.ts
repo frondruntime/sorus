@@ -12,6 +12,28 @@ import {
 } from "../src/graph.ts";
 import { expectAtRest } from "./rest.ts";
 
+test("a box can gain its first observer during equality", () => {
+  const graph = new Graph();
+  const seen: number[] = [];
+  let stop: (() => void) | undefined;
+  const source = graph.cell(0, {
+    equals: (a, b) => {
+      stop ??= graph.watch(source, (value) => seen.push(value));
+      return Object.is(a, b);
+    },
+  });
+  const quiet = graph.cell(0);
+  graph.batch(() => {
+    writeCell(source, 1);
+    writeCell(quiet, 2);
+    expect(readCell(quiet)).toBe(2);
+    expect(seen).toEqual([]);
+  });
+  expect(seen).toEqual([1]);
+  stop?.();
+  expectAtRest(graph);
+});
+
 test("moving the only stale edge preserves its observer position and later insertions", () => {
   const graph = new Graph();
   const swap = graph.cell(false);

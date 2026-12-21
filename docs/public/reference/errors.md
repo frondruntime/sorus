@@ -104,6 +104,7 @@ The calls are on [Stages](../state/stages.md).
 | --- | --- | --- |
 | `sorus: write.modify drafts arrays and plain objects; ...` | `sorus/modify-not-draftable` | `write.modify` on a box holding another kind of value. Write it whole with `write($box, value)`. |
 | `sorus: a modify recipe returns nothing; write through the draft` | `sorus/recipe-returns-value` | A `write.modify` recipe that returned a value. |
+| `sorus: a write.modify recipe changed a value it does not draft, ...` | `sorus/modify-in-place` | A recipe that assigned, added, or deleted a key of an object the draft holds but does not copy, such as a class instance or an object inside one: `draft.person.name = "x"`. The object gets its keys back and the update is undone. Assign a new object at its key: `draft.person = new Person({ ...draft.person, name: "x" })`. |
 | `sorus: a draft is used after its recipe returned` | `sorus/draft-kept` | A draft kept past its recipe. |
 | `sorus: write.modify left an object it wrote under two keys; ...` | `sorus/draft-at-two-keys` | A recipe wrote a draft and left it at a second key, inside itself, or inside an object the recipe placed at two keys, such as `draft.history.push(draft.present)` followed by a write to `draft.present`. The update is undone. Refer to the object by a key, or read a snapshot with `read($box)` before the write. |
 | `sorus: write.modify was given a draft another recipe wrote; ...` | `sorus/draft-of-another-recipe` | An outer `write.modify`'s draft, written, assigned inside an inner `write.modify`. The outer recipe can still change it after the inner box's check, so a copy would hide that write. The update is undone. Read the value with `read($box)`, or write the inner box from the outer recipe. |
@@ -240,7 +241,7 @@ The hooks are on [Hooks](../react/hooks.md).
 ### Forms
 
 The errors of `@frondruntime/sorus-form` and `@frondruntime/sorus-form-react`,
-an alpha line, listed with their reasons on
+listed with their reasons on
 [Forms](../forms/forms.md#errors).
 
 | Error | Code | Answers |

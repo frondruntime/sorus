@@ -42,14 +42,14 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Model` | `Model.Class` | `Model.Schema`, `Model.boxField`, `Model.collectionField`, `Model.context`, `Model.decode`, `Model.restore` | `start`, `effect/classes` |
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
-| `Form`, from `@frondruntime/sorus-form` (alpha, rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
+| `Form`, from `@frondruntime/sorus-form` (rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
 | `read`, by every place (rule 2) | `read($x)`, `read.row`, `read.snapshot` | `state/boxes`, `state/collections`, `state/snapshots` |
 | `write`, by `Realm.update` and `Stage.update` (rule 3) | `write($box, value)`, `write.modify`, `write.upsert`, `write.remove`, `write.replaceAll`, `write.changed`, `write.restore`, `write.revert`, `write.replay` | `state/updates`, `state/snapshots`, `state/changes` |
 | `@frondruntime/sorus-react` | `useValue`, `useValues`, `useSelect`, `useRealm`, `RealmProvider` | `react/hooks` |
-| `@frondruntime/sorus-form-react` (alpha) | `useForm`, `useField`, `usePartState`, `useSubmit`, `useFormContext`, `FormProvider` | `forms/forms` |
+| `@frondruntime/sorus-form-react` | `useForm`, `useField`, `usePartState`, `useSubmit`, `useFormContext`, `FormProvider` | `forms/forms` |
 | `@frondruntime/sorus/testing` | `testRealm`, `record`, `held`, `retainedKeys` | `guides/testing` |
 | Errors | `isSorusError`, `SorusError`, `SorusUsageError`, `StageConflictError` | `reference/errors`, `guides/errors` |
 
@@ -92,9 +92,9 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
    `Realm.update(realm, (read, write) => { ... })`: `write($box, value)` replaces a
    value, and is the only write for a number, a string, a boolean, or any
    value but an array or a plain object: `write($count, read($count) + 1)`;
-   `write.modify($box, (draft) => { ... })` drafts arrays and plain
-   objects, takes no updater function, and throws
-   `sorus/modify-not-draftable` on any other value; a collection takes
+   `write.modify($box, (draft) => { ... })` drafts arrays and plain objects, takes no
+   updater function, throws `sorus/modify-not-draftable` on any other value, and
+   throws `sorus/modify-in-place` on a write to a class instance in the draft; a collection takes
    `write.upsert`, `write.remove`, and `write.replaceAll`; an atom takes `write.changed`. An update that throws
    is rolled back, but only its writes: a request sent inside the recipe
    has gone out. Run an effect that cannot be taken back after the update,
@@ -292,10 +292,10 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
     - In Effect, `Program.updates(realm)` streams every record, unbounded.
 
 13. **A form is a `Form.Class`, from `@frondruntime/sorus-form`, made by
-    `Class.make(realm, start, dependencies)`.** The package is an alpha on
-    its own version line, built on Effect, installed as
+    `Class.make(realm, start, dependencies)`.** The package carries
+    Sorus's version, is built on Effect, and is installed as
     `@frondruntime/sorus-form@next` with `@frondruntime/sorus-form-react@next`
-    for React; any alpha may change its API. A form is plain state: every
+    for React during the 1.0 beta. A form is plain state: every
     `$` member of a part is a computed value read with `read`.
     - Declare fields with `Form.field(schema, { initial })`, where the
       schema's encoded side is the input and each check carries an

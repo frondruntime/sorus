@@ -98,7 +98,10 @@ export type SubmitOutcome<A = unknown, E = unknown> =
 
 /** A form: its root group, its dependencies, and submitting. */
 export interface Form<F, D, Output, Dirty = DirtyRecord<F>> extends Group<F, Output, Dirty> {
-  /** The name `make` gave the form's class; it starts every id `bind` makes. */
+  /**
+   * The name `make` gave the form's class. It starts every id `bind` makes,
+   * followed by the form's number in its realm from the second form of the name on.
+   */
   readonly name: string;
   readonly dependencies: D;
   /**
@@ -199,7 +202,10 @@ export type FormClass<F, D, Output, Dirty = DirtyRecord<F>> = (new (
 
 /** What a form's declaration holds, the one argument of `Form.Class`. */
 export interface ClassShape<F, D, S> {
-  /** Names the form; it starts every id `bind` makes, so two forms on a page keep distinct ids. */
+  /**
+   * Names the form; it starts every id `bind` makes, so two form classes on a
+   * page keep distinct ids. Two forms of one class differ by their number.
+   */
   readonly name: string;
   readonly dependencies?: DependenciesType<D>;
   readonly fields: F;
@@ -255,6 +261,60 @@ export const applyRules = (form: unknown, entries: unknown): void => {
     return undefined;
   });
   verifyPlaced(root.scope, root);
+};
+
+/** The id starts each realm has given, and how many forms of each name it has made. */
+const idStarts = new WeakMap<
+  Realm,
+  { readonly counts: Map<string, number>; readonly used: Set<string> }
+>();
+
+/** The key the next form made takes, set by `withIdKey` for the length of one construction. */
+let pendingIdKey: string | undefined;
+
+/**
+ * Makes a form with `make`, starting its ids with its name and `key` instead
+ * of its number in the realm. The key is read in the form's constructor,
+ * before its class body runs, so every id the form binds carries it.
+ */
+export const withIdKey = <Made>(key: string, make: () => Made): Made => {
+  const previous = pendingIdKey;
+  pendingIdKey = key;
+  try {
+    return make();
+  } finally {
+    pendingIdKey = previous;
+  }
+};
+
+/**
+ * What a form starts its ids with. With a key, the name and the key. Without
+ * one, the first form of a name in a realm starts with the name, and each
+ * later one adds its number, skipping a start another form already holds,
+ * such as a form named `sign-up-2`; so a class rendered twice never binds one
+ * id twice. Counted per realm, so a page that makes its forms in one order in
+ * a fresh realm binds the same ids on the server and on the client.
+ */
+const idStartFor = (realm: Realm, name: string, key: string | undefined): string => {
+  let given = idStarts.get(realm);
+  if (given === undefined) {
+    given = { counts: new Map(), used: new Set() };
+    idStarts.set(realm, given);
+  }
+  if (key !== undefined) {
+    const keyed = `${name}-${key}`;
+    given.used.add(keyed);
+    return keyed;
+  }
+  let count = given.counts.get(name) ?? 0;
+  let start: string;
+  do {
+    count += 1;
+    start = count === 1 ? name : `${name}-${count}`;
+  } while (given.used.has(start));
+  given.counts.set(name, count);
+  given.used.add(start);
+  return start;
 };
 
 /**
@@ -322,6 +382,11 @@ export const Class: ClassFunction = ((
         checkEffects: [],
       });
       this.name = name;
+      // Taken here, before the class body runs, and cleared, so a form the
+      // body makes takes its own start.
+      const key = pendingIdKey;
+      pendingIdKey = undefined;
+      this["~idStart"] = idStartFor(realm, name, key);
       this.dependencies = dependencies;
       this.submittingBox = cell(realm, false);
       this.outcomeBox = cell<SubmitOutcome | undefined>(realm, undefined);

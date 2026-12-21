@@ -22,7 +22,7 @@
  */
 
 import { relative, resolve } from "node:path";
-import ts from "typescript";
+import ts from "typescript-6";
 
 /** One member that moved: `from.member` in `package` is now `to.member`. */
 export interface MemberMove {

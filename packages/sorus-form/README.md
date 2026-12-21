@@ -24,22 +24,21 @@ a server is an Effect, and a submit is one. It emphasizes:
   and records how it ended in `$submitOutcome`.
 
 Unlike `@frondruntime/sorus`, this package needs Effect: `@frondruntime/sorus`
-and `effect` 4.1 or a later 4.x are peer dependencies. This package is an
-alpha on its own version line, published under the `next` dist-tag: any
-alpha may change the API. It names the core by a caret range, so it runs on
-the core's current release.
+and `effect` 4.1 or a later 4.x are peer dependencies. This package carries
+Sorus's version and is in its 1.0 beta, published under the `next`
+dist-tag: any beta may change the API.
 
 ## Install
 
-The alpha installs from the `next` dist-tag; without `@next`, a package
-manager finds no release.
+The beta installs from the `next` dist-tag; without `@next`, a package
+manager installs a stale alpha.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-form@next effect` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-form@next effect` |
-| pnpm | `pnpm add @frondruntime/sorus @frondruntime/sorus-form@next effect` |
-| Yarn | `yarn add @frondruntime/sorus @frondruntime/sorus-form@next effect` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-form@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-form@next effect` |
+| pnpm | `pnpm add @frondruntime/sorus@next @frondruntime/sorus-form@next effect` |
+| Yarn | `yarn add @frondruntime/sorus@next @frondruntime/sorus-form@next effect` |
 
 ## Exports
 

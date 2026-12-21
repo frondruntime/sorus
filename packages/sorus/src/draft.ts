@@ -1,8 +1,9 @@
 /**
  * Drafts: what `write.modify` hands its recipe. A draft copies an array or a
  * plain object on its first write and leaves everything else read-only; the
- * finished value shares every part the recipe did not touch. Uses nothing of
- * a realm.
+ * finished value shares every part the recipe did not touch. A value it hands
+ * out uncopied, such as a class instance, is checked for in-place writes when
+ * the recipe returns. Uses nothing of a realm.
  */
 import { SorusUsageError } from "@frondruntime/sorus-core";
 import type { Box } from "./modules/box.ts";
@@ -22,6 +23,16 @@ export const classInstance: unique symbol = Symbol("sorus.classInstance");
 export interface ClassInstance {
   readonly [classInstance]: true;
 }
+
+/**
+ * Marks a class's instances at run time as `ClassInstance` marks them in the
+ * types: Sorus keeps their state, so a draft hands them out unchecked. Without
+ * it, a box written inside a recipe changes its own fields, which the check
+ * for in-place writes would take for a write to a held value.
+ */
+export const markClassInstance = (klass: abstract new (...args: never) => object): void => {
+  Object.defineProperty(klass.prototype, classInstance, { value: true });
+};
 /** A `Date` without its `set` methods. */
 type ReadonlyDate = {
   readonly [Key in keyof Date as Key extends `set${string}` ? never : Key]: Date[Key];
@@ -49,7 +60,9 @@ type DeepReadonly<Value> = Value extends Opaque
 /**
  * What a `modify` recipe may write: arrays and plain objects, drafted down to
  * boxes. A `Date`, `Map` or `Set` is not drafted, so it is read-only; replace
- * it with a new one.
+ * it with a new one. A class instance's type cannot be told from a plain
+ * object's, so its fields look writable here; a write to them throws
+ * `sorus/modify-in-place` when the recipe returns.
  */
 export type Draft<Value> = Value extends Opaque
   ? Value
@@ -101,6 +114,104 @@ const forEachKey = (value: object, visit: (key: PropertyKey) => void): void => {
   }
 };
 
+// Values a draft hands out uncopied
+
+/**
+ * An object whose own keys a recipe could assign in place: anything but a
+ * draft, an object Sorus keeps (`markClassInstance`), or a `Date`, `Map`,
+ * `Set`, or `RegExp`, whose state is not in its own keys and whose types are
+ * read-only in a draft.
+ */
+const isWritableInPlace = (value: object): boolean =>
+  !(draftKey in value) &&
+  !(classInstance in value) &&
+  !(value instanceof Date) &&
+  !(value instanceof Map) &&
+  !(value instanceof Set) &&
+  !(value instanceof RegExp);
+
+const entriesOf = (value: object): HeldEntries => {
+  const keys: Array<PropertyKey> = [];
+  const values: Array<unknown> = [];
+  forEachKey(value, (key) => {
+    keys.push(key);
+    values.push((value as Record<PropertyKey, unknown>)[key]);
+  });
+  return { keys, values };
+};
+
+/**
+ * Records `value`, handed out uncopied, and every object inside it, as they
+ * are: the types of a draft make each one writable, though none is copied.
+ */
+const noteUncopied = (session: DraftSession, value: object): void => {
+  if (!isWritableInPlace(value)) {
+    return;
+  }
+  session.uncopied ??= new Map();
+  const held = session.uncopied;
+  if (held.has(value)) {
+    return;
+  }
+  const pending: Array<object> = [value];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (held.has(next)) {
+      continue;
+    }
+    const entries = entriesOf(next);
+    held.set(next, entries);
+    for (const child of entries.values) {
+      if (typeof child === "object" && child !== null && isWritableInPlace(child)) {
+        pending.push(child);
+      }
+    }
+  }
+};
+
+/** Whether `object` holds exactly the keys and values `before` recorded, in its order. */
+const holdsAsBefore = (object: object, before: HeldEntries): boolean => {
+  let index = 0;
+  let same = true;
+  forEachKey(object, (key) => {
+    if (
+      same &&
+      (key !== before.keys[index] ||
+        !Object.is((object as Record<PropertyKey, unknown>)[key], before.values[index]))
+    ) {
+      same = false;
+    }
+    index++;
+  });
+  return same && index === before.keys.length;
+};
+
+/** Puts back each recorded object a recipe changed in place; answers whether any was. */
+const restoreUncopied = (held: Map<object, HeldEntries>): boolean => {
+  let changed = false;
+  for (const [object, before] of held) {
+    if (holdsAsBefore(object, before)) {
+      continue;
+    }
+    changed = true;
+    const target = object as Record<PropertyKey, unknown>;
+    for (const key of entriesOf(object).keys) {
+      if (!before.keys.includes(key)) {
+        Reflect.deleteProperty(target, key);
+      }
+    }
+    before.keys.forEach((key, index) => {
+      Reflect.set(target, key, before.values[index]);
+    });
+  }
+  return changed;
+};
+
+const writtenInPlace = (): Error =>
+  new SorusUsageError(
+    "sorus/modify-in-place",
+    "sorus: a write.modify recipe changed a value it does not draft, such as a class instance, in place; nobody would be notified, so the change is undone. Assign a new value at its key instead",
+  );
+
 // Drafts
 
 const draftKey: unique symbol = Symbol("sorus.draft");
@@ -108,6 +219,14 @@ const draftKey: unique symbol = Symbol("sorus.draft");
 /** One recipe's drafts share it; they are revoked when the recipe returns. */
 interface DraftSession {
   open: boolean;
+  /** Each object the drafts handed out uncopied, and those inside it, as it was. */
+  uncopied: Map<object, HeldEntries> | undefined;
+}
+
+/** An object's own keys and their values, in `forEachKey` order. */
+interface HeldEntries {
+  readonly keys: Array<PropertyKey>;
+  readonly values: Array<unknown>;
 }
 
 interface DraftState {
@@ -252,15 +371,19 @@ const moveElements = (
   if (removed > 0 || inserted > 0) {
     markModified(state);
   }
-  return out.map((value, index) =>
-    removedOrigins[index] !== undefined
-      ? draftChild(
-          value as Record<PropertyKey, unknown>,
-          state,
-          removedOrigins[index] === "supplied",
-        )
-      : value,
-  );
+  return out.map((value, index) => {
+    if (removedOrigins[index] !== undefined) {
+      return draftChild(
+        value as Record<PropertyKey, unknown>,
+        state,
+        removedOrigins[index] === "supplied",
+      );
+    }
+    if (typeof value === "object" && value !== null) {
+      noteUncopied(state.session, value);
+    }
+    return value;
+  });
 };
 
 /** `Array.prototype` turns a start or count argument into an integer this way. */
@@ -329,7 +452,11 @@ const childOf = (
   key: PropertyKey,
 ): unknown => {
   const value = source[key];
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
   if (!isDraftable(value)) {
+    noteUncopied(state.session, value);
     return value;
   }
   const cached = state.children?.get(key);
@@ -645,7 +772,7 @@ export const produce = <Value>(base: Value, recipe: (draft: Draft<Value>) => und
       "sorus: write.modify drafts arrays and plain objects; write other values whole with write($box, value)",
     );
   }
-  const session: DraftSession = { open: true };
+  const session: DraftSession = { open: true, uncopied: undefined };
   const draft = createDraft(base, undefined, session);
   openSessions++;
   try {
@@ -656,7 +783,16 @@ export const produce = <Value>(base: Value, recipe: (draft: Draft<Value>) => und
         "sorus: a modify recipe returns nothing; write through the draft",
       );
     }
+    if (session.uncopied !== undefined && restoreUncopied(session.uncopied)) {
+      throw writtenInPlace();
+    }
     return finalize(draft, new WeakMap(), session) as Value;
+  } catch (error) {
+    // A recipe that threw after a write in place leaves the held value as it was.
+    if (session.uncopied !== undefined) {
+      restoreUncopied(session.uncopied);
+    }
+    throw error;
   } finally {
     session.open = false;
     openSessions--;

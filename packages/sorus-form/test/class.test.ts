@@ -254,6 +254,53 @@ describe("Form.Class", () => {
     expect(binding.errorId).toBe("nested-inner-a-error");
     expect(binding.invalid).toBe(false);
   });
+
+  test("two forms of one class in one realm bind different ids and the same name", () => {
+    class Twice extends Form.Class({
+      name: "twice",
+      fields: { inner: Form.group({ fields: { a: Form.field(Schema.String, { initial: "" }) } }) },
+    }) {}
+    const own = Realm.make();
+    const bindingOf = (form: Twice) =>
+      Realm.untracked(own, (read) => Form.bind(read, form.fields.inner.fields.a));
+    const first = bindingOf(Twice.make(own));
+    const second = bindingOf(Twice.make(own));
+    const third = bindingOf(Twice.make(own));
+    expect(first.id).toBe("twice-inner-a");
+    expect(new Set([first.id, second.id, third.id]).size).toBe(3);
+    expect(new Set([first.errorId, second.errorId, third.errorId]).size).toBe(3);
+    expect([second.name, third.name]).toEqual(["inner.a", "inner.a"]);
+    // Another realm numbers its own forms, so a page made in a fresh realm binds the same ids.
+    const other = Realm.make();
+    const again = Realm.untracked(other, (read) =>
+      Form.bind(read, Twice.make(other).fields.inner.fields.a),
+    );
+    expect(again.id).toBe(first.id);
+    Realm.dispose(own);
+    Realm.dispose(other);
+  });
+
+  test("a numbered id never takes the start of a form whose own name ends in a number", () => {
+    const named = (name: string) =>
+      class extends Form.Class({
+        name,
+        fields: { a: Form.field(Schema.String, { initial: "" }) },
+      }) {};
+    const Base = named("dup");
+    const Two = named("dup-2");
+    for (const order of [
+      [Base, Base, Two],
+      [Two, Base, Base],
+      [Base, Two, Base],
+    ]) {
+      const own = Realm.make();
+      const ids = order.map((Made) =>
+        Realm.untracked(own, (read) => Form.bind(read, Made.make(own).fields.a).id),
+      );
+      expect(new Set(ids).size).toBe(3);
+      Realm.dispose(own);
+    }
+  });
 });
 
 describe("in the realm", () => {

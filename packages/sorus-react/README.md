@@ -15,8 +15,8 @@ applications. It emphasizes:
   value changed.
 
 The package imports nothing from Effect. React 19 or later and
-`@frondruntime/sorus` are peer dependencies. Sorus is before 1.0: any
-release may change the API. It was called Pinna through 0.2.1.
+`@frondruntime/sorus` are peer dependencies. Sorus is in its 1.0 beta: any
+beta may change the API. It was called Pinna through 0.2.1.
 
 ## Packages
 

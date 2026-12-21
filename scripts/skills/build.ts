@@ -298,7 +298,7 @@ function skillText(hub: Hub, skill: Skill, covered: Set<Block>): string {
 }
 
 /** Every file of `skills/`, by its path under `skills/`. */
-export function buildSkills(names: Names = loadNames()): ReadonlyMap<string, string> {
+export function buildSkills(names: Names): ReadonlyMap<string, string> {
   const hub = parseHub(readFileSync(join(root, hubPath), "utf8"));
   const problems: string[] = [
     ...unresolved(names, hubPath, readFileSync(join(root, hubPath), "utf8")),
@@ -409,8 +409,8 @@ function listFiles(directory: string, base = directory): ReadonlyArray<string> {
   });
 }
 
-function main(): void {
-  const files = buildSkills();
+async function main(): Promise<void> {
+  const files = buildSkills(await loadNames());
   if (process.argv.includes("--check")) {
     const found = differences(files);
     if (found.length > 0) {
@@ -430,4 +430,4 @@ function main(): void {
   console.log(`[skills] wrote ${files.size} files for ${skills.length} skills`);
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

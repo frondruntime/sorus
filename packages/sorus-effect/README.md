@@ -21,7 +21,7 @@ checked data. It emphasizes:
 This package is opt-in: `@frondruntime/sorus` and
 `@frondruntime/sorus-react` import nothing from Effect, and an application
 without Effect never installs it. `@frondruntime/sorus` and `effect` 4.1 or
-a later 4.x are peer dependencies. Sorus is before 1.0: any release may
+a later 4.x are peer dependencies. Sorus is in its 1.0 beta: any beta may
 change the API. It was called Pinna through 0.2.1.
 
 ## Packages

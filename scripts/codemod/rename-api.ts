@@ -28,7 +28,7 @@
  */
 
 import { dirname, relative, resolve } from "node:path";
-import ts from "typescript";
+import ts from "typescript-6";
 import { type MemberRename, type Package, renames, type TypeRename } from "./names.ts";
 
 const root = resolve(import.meta.dir, "../..");

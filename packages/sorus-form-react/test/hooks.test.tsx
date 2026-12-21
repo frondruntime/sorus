@@ -275,6 +275,127 @@ describe("useForm", () => {
   });
 });
 
+describe("useForm ids", () => {
+  const LabeledEmail = () => {
+    const form = useForm(SignIn);
+    const binding = useField(form.fields.email);
+    return (
+      <>
+        <label htmlFor={binding.id}>Email</label>
+        <TextInput name="email" field={form.fields.email} />
+      </>
+    );
+  };
+
+  const twice = (realm: Realm) => (
+    <RealmProvider realm={realm}>
+      <LabeledEmail />
+      <LabeledEmail />
+    </RealmProvider>
+  );
+
+  test("one form class rendered twice binds a different id per form and the same name", () => {
+    const element = mount(twice(Realm.make()));
+    const inputs = [...element.querySelectorAll("input")];
+    const labels = [...element.querySelectorAll("label")];
+    expect(inputs.length).toBe(2);
+    expect(inputs[0]?.id).not.toBe(inputs[1]?.id);
+    expect(inputs.map((input) => input.name)).toEqual(["email", "email"]);
+    // Each label reaches its own form's input.
+    expect(labels.map((label) => document.getElementById(label.htmlFor))).toEqual(inputs);
+  });
+
+  test("two roots whose identifierPrefix differs only in punctuation bind distinct ids", () => {
+    const realm = Realm.make();
+    const roots = ["account:a", "account-a"].map((identifierPrefix) => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const made = createRoot(host, { identifierPrefix });
+      act(() =>
+        made.render(
+          <RealmProvider realm={realm}>
+            <LabeledEmail />
+          </RealmProvider>,
+        ),
+      );
+      return { host, made };
+    });
+    const ids = roots.map(({ host }) => (host.querySelector("input") as HTMLInputElement).id);
+    expect(new Set(ids).size).toBe(2);
+    for (const { host, made } of roots) {
+      act(() => made.unmount());
+      host.remove();
+    }
+    Realm.dispose(realm);
+  });
+
+  test("StrictMode keeps the ids unique and each one stable across renders", async () => {
+    const element = mount(<StrictMode>{twice(Realm.make())}</StrictMode>);
+    await tick();
+    const before = [...element.querySelectorAll("input")].map((input) => input.id);
+    expect(new Set(before).size).toBe(2);
+    const input = element.querySelector("input") as HTMLInputElement;
+    type(input, "a@b");
+    expect([...element.querySelectorAll("input")].map((each) => each.id)).toEqual(before);
+  });
+
+  test("the ids a server renders are the ids the client hydrates", async () => {
+    const { renderToString } = await import("react-dom/server");
+    const { hydrateRoot } = await import("react-dom/client");
+    // A fresh realm on each side, as a server request and a page load make.
+    const html = renderToString(twice(Realm.make()));
+    const serverIds = [...html.matchAll(/<input[^>]* id="([^"]+)"/g)].map(
+      (match) => match[1] as string,
+    );
+    expect(new Set(serverIds).size).toBe(2);
+    container = document.createElement("div");
+    container.innerHTML = html;
+    document.body.append(container);
+    const errors: Array<unknown> = [];
+    act(() => {
+      root = hydrateRoot(container as HTMLElement, twice(Realm.make()), {
+        onRecoverableError: (error) => errors.push(error),
+      });
+    });
+    expect(errors).toEqual([]);
+    expect([...container.querySelectorAll("input")].map((input) => input.id)).toEqual(serverIds);
+  });
+
+  test("an id the class body binds already carries useForm's key", () => {
+    class BindsInBody extends Form.Class({
+      name: "binds-in-body",
+      fields: { email: Form.field(Required, { initial: "" }) },
+    }) {
+      readonly rules = Form.rules(this, {});
+      readonly emailId = Realm.untracked(
+        this.realm,
+        (read) => Form.bind(read, this.fields.email).id,
+      );
+    }
+    const realm = Realm.make();
+    const seen: Array<readonly [string, string]> = [];
+    const Host = () => {
+      const form = useForm(BindsInBody);
+      const binding = useField(form.fields.email);
+      seen.push([form.emailId, binding.id]);
+      return null;
+    };
+    mount(
+      <RealmProvider realm={realm}>
+        <Host />
+        <Host />
+      </RealmProvider>,
+    );
+    const [first, second] = seen;
+    expect(first?.[0]).toBe(first?.[1]);
+    expect(second?.[0]).toBe(second?.[1]);
+    expect(first?.[1]).not.toBe(second?.[1]);
+    // The key, not the realm's number: the first form's id is not the bare name and path.
+    expect(first?.[1]).not.toBe("binds-in-body-email");
+    Realm.dispose(realm);
+  });
+});
+
 describe("useForm under Activity", () => {
   test("a hide disposes the form, and showing again makes an open one", async () => {
     const realm = Realm.make();
