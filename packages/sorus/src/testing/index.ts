@@ -117,7 +117,7 @@ export const testRealm = (options?: RealmOptions): Realm & Disposable => {
     if (owner.status !== "open") {
       return;
     }
-    const registrations = owner.registrations();
+    const registrations = owner.testRegistrations();
     const problems = [...registrations, ...watches].map((entry) => `${entry.label} still running`);
     const open = openParts(realm);
     if (open.length === 0) {

@@ -1590,11 +1590,22 @@ order, newest first. No finalizer runs. Listeners from
 `Collection.onRowChange`, autoruns, and stages stay strong: a caller may drop
 their stop function and rely on them running until the realm ends.
 
-The cost: a `WeakRef` for each view; a collected view's entry stays until
-the next sweep; a sweep walks every registration, spread over the views made
-since the last. `Realm.update`, `read`, and `write` run no new code. Not
-measured. A `testRealm` keeps views strong, so a view no caller can reach,
-such as one on the instance `Model.restore` decodes, fails its dispose.
+The `WeakRef` is the registry entry. A collected view's entry stays until
+the next sweep. A sweep walks every registration and removes dead entries
+without building a snapshot. `Realm.update`, `read`, and `write` run no new
+code. In an isolated Hermes CLI allocation of 8,192 live registrations,
+each retained 168 bytes with strong entries, 256 with wrapped weak entries,
+and 216 with bare weak entries. The weak entry still costs 48 bytes over
+the strong entry, above ruling 71's memory budget. A `testRealm` keeps views
+strong, so its dispose reports a view left open by the instance
+`Model.restore` decodes.
+
+A collection that outlives the model still keeps the model's view open.
+Each restore of a model that creates such a view leaves a registration on
+the outliving collection. The application's cleanup needs a view handle
+from outside the restored model. Private and published views produce the
+same restore writes, so disposal during restore needs explicit ownership
+(ruling 91).
 
 The decision: the realm releases a view with its collection, and a test realm
 reports every view not disposed, so its result does not depend on when the

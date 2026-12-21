@@ -284,11 +284,6 @@ interface Registration {
   readonly stop: () => void;
 }
 
-interface WeakRegistration {
-  readonly label: string;
-  readonly weakStop: WeakRef<Registration["stop"]>;
-}
-
 const minimumViewSweepInterval = 32;
 
 export class ObservableRealm implements Realm {
@@ -340,7 +335,7 @@ export class ObservableRealm implements Realm {
    * each autorun, row listener, and open stage, in registration order.
    * A view's collection owns its listener, so its realm entry is weak.
    */
-  private readonly registered = new Set<Registration | WeakRegistration>();
+  private readonly registered = new Set<Registration | WeakRef<Registration["stop"]>>();
   private viewsUntilSweep = minimumViewSweepInterval;
   /**
    * What sibling packages run when the realm is disposed, before anything
@@ -413,33 +408,36 @@ export class ObservableRealm implements Realm {
       release = undefined;
     };
     // The listener reaches the view, which retains this very stop function.
-    const entry = weak ? { label, weakStop: new WeakRef(unregister) } : { label, stop: unregister };
+    const entry = weak ? new WeakRef(unregister) : { label, stop: unregister };
     this.registered.add(entry);
     return unregister;
   }
 
   registerView(label: string, stop: () => void): () => void {
     if (--this.viewsUntilSweep === 0) {
-      this.registrations();
+      for (const entry of this.registered) {
+        if ("deref" in entry && entry.deref() === undefined) this.registered.delete(entry);
+      }
       // Keep the sweep cost proportional to the number of registrations.
       this.viewsUntilSweep = Math.max(minimumViewSweepInterval, this.registered.size);
     }
     return this.register(label, stop, true);
   }
 
-  /** Snapshots live registrations in order and removes collected views. */
-  registrations(): Array<Registration> {
-    const live: Array<Registration> = [];
+  /** Snapshots live stops in order and removes collected views. */
+  registrationStops(): Array<Registration["stop"]> {
+    const stops: Array<Registration["stop"]> = [];
     for (const entry of this.registered) {
-      if ("weakStop" in entry) {
-        const stop = entry.weakStop.deref();
-        if (stop === undefined) this.registered.delete(entry);
-        else live.push({ label: entry.label, stop });
-      } else {
-        live.push(entry);
-      }
+      const stop = "deref" in entry ? entry.deref() : entry.stop;
+      if (stop === undefined) this.registered.delete(entry);
+      else stops.push(stop);
     }
-    return live;
+    return stops;
+  }
+
+  /** The labeled registrations reported by testRealm, where all stops are strong. */
+  testRegistrations(): Array<Registration> {
+    return [...this.registered].filter((entry) => "stop" in entry);
   }
 
   /** Throws once disposal began: `what` cannot start in this realm. */
@@ -768,9 +766,9 @@ export const disposeRealm = (realm: Realm): void => {
         }
       }
       owner.disposeListeners.clear();
-      for (const entry of owner.registrations().reverse()) {
+      for (const stop of owner.registrationStops().reverse()) {
         try {
-          entry.stop();
+          stop();
         } catch (error) {
           core.reportAside(error);
         }
