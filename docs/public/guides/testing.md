@@ -29,7 +29,7 @@ checks it where a count of rows cannot.
 - Stop every watch, autorun, `Source.observe`, `Collection.onRowChange`
   listener, view, and `Realm.onUpdate` listener, and apply or drop every stage.
   The realm's dispose throws one `sorus/test-realm-not-at-rest` naming each one left.
-- A test realm keeps every view until `View.dispose`, where a realm from `Realm.make` releases a view with its collection: a report of reachable views alone would change with garbage collection. So `Model.restore` of a model that makes a view fails the test realm's dispose with `sorus/test-realm-not-at-rest`, naming the view by its `name` or its call, such as `View.ordered still running`, because the temporary instance's view has no reference to dispose it by. Test such a restore in a realm from `Realm.make`; where only the root makes views, `Model.decode`, `View.dispose` on the decoded view, and `write.restore` pass in a test realm.
+- A test realm holds open views strongly so its report does not depend on garbage collection. Dispose each remaining view with `View.dispose`. `Model.restore` stops the views of the decoded root and rows merged in place, and rollback of the enclosing update stops every view made for the restore. Adopted instances and removed or replaced held rows retain their views after a successful restore.
 - Check a collection with `retainedKeys`, never its private fields: they change
   without notice.
 

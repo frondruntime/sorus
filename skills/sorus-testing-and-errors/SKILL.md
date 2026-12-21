@@ -63,9 +63,7 @@ mind while writing code.
   `@frondruntime/sorus/testing`; the realm's dispose throws if a watch, an
   autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view,
   a `Realm.onUpdate` listener, or a stage is still running, and disposes the
-  realm either way. `Model.restore` of a model that makes a view fails that
-  check, since its temporary instance cannot be disposed: test it in a
-  `Realm.make` realm. An autorun,
+  realm either way. Dispose remaining views with `View.dispose`. An autorun,
   a watch with its own effect, or a `Source.observe` is held with
   `using _ = held(stop)`, so a failed assertion still stops it.
   `retainedKeys($items)` names the keys a collection still keeps something

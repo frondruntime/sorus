@@ -98,7 +98,10 @@ mind while writing code.
      the owner is disposed with `View.dispose` where the owner ends, or the
      collection keeps it updating. A view over the owner's own collection is
      collected with it: the realm holds a view weakly. A `testRealm` holds
-     every view until `View.dispose`.
+     open views strongly. `Model.restore` stops views made by the decoded
+     root and rows merged in place. Adopted instances and removed or replaced
+     held rows keep their views. Rollback of an enclosing update stops every
+     view made for that restore.
    - Any other value kept a row at a time over a collection is a box written by
      `Collection.onRowChange($items, (change, read, write) => ...)`, which runs in the
      writer's update. A `Computed.make` that reduces `$items.rows` reruns over
