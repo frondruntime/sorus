@@ -37,7 +37,6 @@ export {
 export { KeyedCollection, type Merge, repeatedKey, repeatedKeyMessage } from "../collection.ts";
 export { assertNoDraft, type ClassInstance, markClassInstance } from "../draft.ts";
 export { equalKey, hashKey, identityHash, schemaKey } from "../identity.ts";
-export { capturingModelViews, ModelViews, withModelViews } from "../model-views.ts";
 export {
   currentPlace,
   graphOf,
@@ -48,7 +47,7 @@ export {
   reportAside,
   writeNow,
 } from "../realm.ts";
-export { type ModelField, type ModelShape, modelShapeKey, restoreShape } from "../snapshot.ts";
+export { type ModelField, type ModelShape, modelShapeKey } from "../snapshot.ts";
 export { baseOf, coverOfNode } from "../stack.ts";
 export { onStageChange, stagesOf } from "../stage.ts";
 export { openParts } from "../testing/rest.ts";
