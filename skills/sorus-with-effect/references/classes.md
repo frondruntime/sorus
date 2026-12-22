@@ -140,6 +140,9 @@ const notice = Model.decode(
   succeeds and the held value stays. A value whose schema has its own
   `toEquivalence` is compared by that alone: where it answers true, the held
   value stays with its service, and nothing throws.
+  The exception is a plain field or row whose own schema has the type side
+  `Schema.Unknown`, `Schema.Any`, or `Schema.ObjectKeyword`: `Model.restore`
+  compares it by identity, whatever its `toEquivalence` and its services.
 - By default `write.upsert`, `write.replaceAll`, and a `Collection.reconcile`
   given no `equals` compare a model row's context field beside its plain
   fields: an unequal service takes the given row, and an equal one, with equal

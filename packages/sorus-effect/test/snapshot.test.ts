@@ -710,6 +710,18 @@ describe("a Model.context field under another service", () => {
     expect(peek(holder.$row)).toBe(held);
   });
 
+  test("a field typed as ObjectKeyword is compared by identity, not its toEquivalence", () => {
+    const Opaque = Schema.Struct({ money: Model.context(Money) })
+      .pipe(Schema.decodeTo(Schema.ObjectKeyword))
+      .annotate({ toEquivalence: () => () => true });
+    class Holder extends Model.Schema<Holder>("Holder")({ one: Opaque }) {}
+    using realm = testRealm();
+    const holder = Model.decode(realm, Holder, usd)({ one: {} });
+    expect(() => Model.restore(realm, Holder, usd)(holder, { one: {} })).toThrow(
+      expect.objectContaining({ code: "sorus/restore-plain-field" }),
+    );
+  });
+
   test("a model class's own [Equal.symbol] keeps the held model under an unequal service", () => {
     class Own extends Model.Schema<Own>("Own")({
       id: Schema.Number,
