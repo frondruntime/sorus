@@ -84,7 +84,8 @@ export interface RejectOptions<F> {
  * the same four cases reads with the same `switch`.
  *
  * - `Success`: `run` answered `value`.
- * - `Invalid`: validation found issues, or `run` placed issues with `reject`.
+ * - `Invalid`: validation found issues, or `run` placed issues with `reject`
+ *   and then succeeded or failed with `FormInvalidError`.
  * - `Failure`: `run` failed with `error`.
  * - `Defect`: `run` died of `defect`.
  * - `Interrupted`: `Form.dispose`, the realm's dispose, or the caller ended it.
@@ -124,7 +125,9 @@ export interface Form<F, D, Output, Dirty = DirtyRecord<F>> extends Group<F, Out
    * other submit fails with `FormSubmittingError`. `Form.dispose`
    * interrupts the run. Answers what `run` answers, and records how it ended
    * in `$submitOutcome`. A `run` that placed issues with `reject`, on the form
-   * or any part of it, ends `Invalid` and fails with `FormInvalidError`.
+   * or any part of it, and then succeeds or fails with `FormInvalidError`, ends
+   * `Invalid` and fails with `FormInvalidError`. Any other typed failure of
+   * `run` ends `Failure`, even after `reject`.
    */
   submit<A, E, R>(
     run: (output: Output) => Effect.Effect<A, E, R>,
