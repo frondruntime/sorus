@@ -755,7 +755,23 @@ const ownView = (call: string, view: AnyView): View => {
   return view;
 };
 
-/** Stops keeping `view` up to date. Disposing twice does nothing. */
+/**
+ * Stops keeping `view` up to date. Disposing twice does nothing.
+ * Dispose a view when its owner ends if its collection outlives the owner,
+ * including when replacing a box value or removing a row. A service collection
+ * or another model's collection keeps the view until this call or `Realm.dispose`.
+ * Create views over outliving collections outside restored models. Each
+ * `Model.restore` leaves one registration per such view created by its temporary
+ * decoded instances. A discarded decoded instance has the same lifetime.
+ * After disposal, `size`, `totalSize`, `keys`, `range`, `group`, and `groups`
+ * on the view throw `sorus/view-disposed`. A computed value obtained from one
+ * of them before disposal does not throw and does not follow later row writes:
+ * `size`, `totalSize`, `keys`, and `range` read the last confirmed order, or,
+ * after a disposal inside an update or one at which a confirmed factory,
+ * comparator, or filter throws, the order and filter of the last row write: a
+ * comparator or filter changed since then, in that update or an earlier one, is
+ * not applied.
+ */
 export const dispose = (view: AnyView): void => ownView("View.dispose", view).dispose();
 
 /** `"open"` while `view` is kept up to date, `"disposed"` after `View.dispose` or `Realm.dispose`. */

@@ -1448,7 +1448,8 @@ A view keeps a derived structure over a collection current a row at a time,
 with no hook in `Realm.update` or a write (ruling 63). `View.ordered`,
 `View.grouped`, and `View.totals` (`packages/sorus/src/view.ts`) each listen
 with `Collection.onRowChange`, through the same registration with the label
-of the view, and write their state where the realm already journals writes.
+of the view, held weakly by the realm ("A view's registration is weak",
+below), and write their state where the realm already journals writes.
 
 - **Ordered.** One box holds the config the trees were built with and two
   persistent AVL trees of rows (`src/view-tree.ts`): every row, and the rows
@@ -1474,8 +1475,9 @@ of the view, and write their state where the realm already journals writes.
   is for; one large group would need a persistent structure per group.
 - **Lifecycle.** The view's stop, a rollback of the update that made it,
   and `Realm.dispose` each remove its listener, and each marks the view
-  disposed. A disposed ordered view answers its last value, so a box its
-  factories read no longer rebuilds an order nothing keeps current. A view
+  disposed. A view nothing reaches any more is collected instead, with no
+  stop run. A disposed ordered view stops calling its factories, so a box they
+  read no longer rebuilds an order nothing keeps current. A view
   is refused while an open stage holds writes to its collection
   (`sorus/view-staged-rows`): a listener hears the realm's rows, so the
   stage's rows would be missing from it.
@@ -1524,8 +1526,8 @@ chain at the hooks (ruling 57).
   begun (`begunHooks`), added when the hook begins and deleted when it
   ends; `Source.onObserved` hands the graph the caller's start itself, so
   adding a start twice still adds it once. Each autorun,
-  `Collection.onRowChange` listener, view, and stage registers its stop in
-  `registered`. `sorus-effect`'s `Program.changes` and `Program.watchScoped`
+  `Collection.onRowChange` listener, and stage registers its stop in
+  `registered`; a view registers a `WeakRef` to its stop there. `sorus-effect`'s `Program.changes` and `Program.watchScoped`
   add a listener through the internal entry's `onDispose` for their scope.
   Watches, `Source.observe`, and React reactions register nothing.
 - **What it runs.** The listeners, then the registered stops, newest
@@ -1569,6 +1571,45 @@ chain at the hooks (ruling 57).
 
 The decision: disposal ends what holds a realm alive, not every link into
 it, and a disposed realm reads but never runs.
+
+### A view's registration is weak
+
+An undisposed view lives as long as its collection, not as long as its
+realm. A strong registration kept every collection that ever had a view,
+with its rows, until `Realm.dispose`: the registered stop reaches the
+listener, which reaches the view and the collection. `Model.restore` made
+that grow by one instance a call, since the instance it decodes and drops
+makes the model's views.
+
+The mechanism: the collection holds the view's listener, and the listener
+reaches the stop function, so the realm keeps only a `WeakRef` to it
+(`registerView` in `packages/sorus/src/realm.ts`). The entries whose view was
+collected are swept once every `max(32, registrations kept)` views made, and
+on `Realm.dispose`, which stops the live entries with the strong ones in one
+order, newest first. No finalizer runs. Listeners from
+`Collection.onRowChange`, autoruns, and stages stay strong: a caller may drop
+their stop function and rely on them running until the realm ends.
+
+The `WeakRef` is the registry entry. A collected view's entry stays until
+the next sweep. A sweep walks every registration and removes dead entries
+without building a snapshot. `Realm.update`, `read`, and `write` run no new
+code. In an isolated Hermes CLI allocation of 8,192 live registrations,
+each retained 168 bytes with strong entries, 256 with wrapped weak entries,
+and 216 with bare weak entries. The weak entry still costs 48 bytes over
+the strong entry, above ruling 71's memory budget. A `testRealm` keeps views
+strong, so its dispose reports a view left open by the instance
+`Model.restore` decodes.
+
+A collection that outlives the model still keeps the model's view open.
+Each restore of a model that creates such a view leaves a registration on
+the outliving collection. The application's cleanup needs a view handle
+from outside the restored model. Private and published views produce the
+same restore writes, so disposal during restore needs explicit ownership
+(ruling 91).
+
+The decision: the realm releases a view with its collection, and a test realm
+reports every view not disposed, so its result does not depend on when the
+garbage collector ran (ruling 91).
 
 ## Scheduling
 

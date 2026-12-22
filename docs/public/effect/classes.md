@@ -31,6 +31,16 @@ formatter, and is never on the wire.
   tracks it and a write reruns no reader. A value that changes is a `$` field.
 - Derive a value with `Computed.make(this.realm, ...)` in a `$` property of
   the class body; a getter, or a method that takes `read`, is not cached.
+- A replaced row's computed values need no disposal: nothing registers them,
+  so a row nothing references is collected with them.
+- A [view](../state/views.md) a model makes over its own collection needs no
+  disposal when the model is discarded, the temporary instance
+  `Model.restore` decodes included. A test realm is the exception: it keeps
+  that view, and its dispose throws ([Testing](../guides/testing.md)).
+- Create views over outliving collections outside a restored model. Every
+  `Model.restore` adds a registration for each such view its temporary
+  instances make, and the collection keeps it until `View.dispose` or
+  `Realm.dispose`. See [Views](../state/views.md).
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
 - Encoding gives the wire fields alone and reads each `$` field as `read`
