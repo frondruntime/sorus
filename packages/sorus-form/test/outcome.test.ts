@@ -3,7 +3,7 @@ import { Realm, Source } from "@frondruntime/sorus";
 import { record, testRealm } from "@frondruntime/sorus/testing";
 import { Cause, Data, Effect, Exit, Fiber } from "effect";
 import { Form, FormInvalidError, type SubmitOutcome } from "../src/index.ts";
-import { Required, sleep } from "./helpers.ts";
+import { later, Required, sleep } from "./helpers.ts";
 
 const peek = Source.peek;
 
@@ -240,8 +240,8 @@ describe("what clears it", () => {
   });
 });
 
-describe("a reject from a watch of the update that starts the hold", () => {
-  test("is not counted: with no issue the submit ends Success", async () => {
+describe("a reject from outside run", () => {
+  test("from a watch of the hold's start is not counted: with no issue, Success", async () => {
     using realm = testRealm();
     const form = SignIn.make(realm);
     let calls = 0;
@@ -260,7 +260,7 @@ describe("a reject from a watch of the update that starts the hold", () => {
     stop();
   });
 
-  test("with an issue, validation ends the submit Invalid and run is not called", async () => {
+  test("from a watch of the hold's start, with an issue: validation ends it Invalid", async () => {
     using realm = testRealm();
     const form = SignIn.make(realm);
     const stop = Realm.watch(
@@ -276,6 +276,28 @@ describe("a reject from a watch of the update that starts the hold", () => {
     expect(ran).toBe(false);
     expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
     stop();
+  });
+
+  test("during validation, with no issue, still ends it Invalid", async () => {
+    using realm = testRealm();
+    class Slow extends Form.Class({
+      name: "slow",
+      fields: {
+        email: Form.field(
+          later(20, "taken", () => false),
+          { initial: "a@b" },
+        ),
+      },
+    }) {}
+    const form = Slow.make(realm);
+    let ran = false;
+    const submit = Effect.runPromiseExit(form.submit(() => Effect.sync(() => (ran = true))));
+    await sleep(5);
+    expect(ran).toBe(false);
+    form.reject([]);
+    expect(failureOf(await submit)).toBeInstanceOf(FormInvalidError);
+    expect(ran).toBe(true);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
   });
 });
 
