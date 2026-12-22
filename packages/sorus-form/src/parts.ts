@@ -53,7 +53,7 @@ export interface Scope {
   readonly checkEffects: Array<CheckEffect>;
   /**
    * How many times `reject` ran on a part of the form. A submit compares it
-   * before and after its run, so a run that placed issues ends `Invalid`.
+   * before and after its run, so a run that called `reject` ends `Invalid`.
    * Not tracked: nothing reads it in a read.
    */
   readonly rejections: { count: number };

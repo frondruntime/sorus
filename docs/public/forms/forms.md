@@ -273,21 +273,21 @@ typed, for a record refetched while the form is open.
   disposed realm gets no write. The payloads are `unknown` on the member,
   because `run` is given at the call; `submit(run)` stays typed for its
   caller, and a view narrows `error` with `instanceof` or its `_tag`.
-- A `run` that places issues with `reject`, on the form or any part of it,
-  ends the submit `Invalid` when it then succeeds or fails with
+- A `run` that calls `reject`, on the form or any part of it, even with
+  `[]`, ends the submit `Invalid` when it then succeeds or fails with
   `FormInvalidError`. On success the submit fails with `FormInvalidError`
   holding the form's issues, whatever `run` answered: a refused sign-in is
-  never a `Success` beside its issue.
+  never a `Success`.
 - A `run` that fails with any other typed error ends the submit `Failure`
   and fails it with that error, though the issues it placed stay; a
-  `FormInvalidError` from a `run` that placed none is a `Failure` too. So a
+  `FormInvalidError` with no `reject` call is a `Failure` too. So a
   refusal's own error is caught inside `run`, such as by `Effect.catchTag`,
   which calls `reject` and succeeds. A defect ends the submit `Defect` and
   an interruption `Interrupted`, rejected or not.
 - Place a rejection inside `run`; one placed after the submit, in a
-  `tapError` around it, finds the submit ended `Failure`. An issue placed by
-  `reject` from anywhere during the hold belongs to the submit, and a change
-  that clears it leaves the submit refused, with no issue.
+  `tapError` around it, finds the submit ended `Failure`. A `reject` call
+  from anywhere during the hold belongs to the submit, and a change that
+  clears its issues leaves the submit refused, with no issue.
 - The form reads only the Effect `Exit` of `run` and recognizes no other
   library's result by its shape: a library's error that carries a `_tag`
   of `Failed`, `Defect`, or `Interrupted` is a `Failure` like any other.

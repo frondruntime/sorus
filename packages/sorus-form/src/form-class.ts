@@ -84,8 +84,8 @@ export interface RejectOptions<F> {
  * the same four cases reads with the same `switch`.
  *
  * - `Success`: `run` answered `value`.
- * - `Invalid`: validation found issues, or `run` placed issues with `reject`
- *   and then succeeded or failed with `FormInvalidError`.
+ * - `Invalid`: validation found issues, or `reject` was called, even with
+ *   `[]`, and `run` then succeeded or failed with `FormInvalidError`.
  * - `Failure`: `run` failed with `error`.
  * - `Defect`: `run` died of `defect`.
  * - `Interrupted`: `Form.dispose`, the realm's dispose, or the caller ended it.
@@ -124,10 +124,10 @@ export interface Form<F, D, Output, Dirty = DirtyRecord<F>> extends Group<F, Out
    * receives the decoded value: `$isSubmitting` reads true meanwhile, and any
    * other submit fails with `FormSubmittingError`. `Form.dispose`
    * interrupts the run. Answers what `run` answers, and records how it ended
-   * in `$submitOutcome`. A `run` that placed issues with `reject`, on the form
-   * or any part of it, and then succeeds or fails with `FormInvalidError`, ends
-   * `Invalid` and fails with `FormInvalidError`. Any other typed failure of
-   * `run` ends `Failure`, even after `reject`.
+   * in `$submitOutcome`. A `run` that calls `reject`, on the form or any part
+   * of it, even with `[]`, and then succeeds or fails with `FormInvalidError`,
+   * ends `Invalid` and fails with `FormInvalidError`. Any other typed failure
+   * of `run` ends `Failure`, even after `reject`.
    */
   submit<A, E, R>(
     run: (output: Output) => Effect.Effect<A, E, R>,
@@ -438,7 +438,7 @@ export const Class: ClassFunction = ((
             ran = true;
             return run(output);
           }),
-          // A run that placed issues with `reject` was refused, whatever it
+          // A `reject` call during the hold refused the run, whatever it
           // answered: the caller sees the form's issues, as validation's.
           Effect.flatMap((value) =>
             this.scope.rejections.count === rejectionsBefore
@@ -507,8 +507,8 @@ export const Class: ClassFunction = ((
 
 /**
  * How a held submit's exit reads as an outcome. A typed failure wins over a
- * defect beside it; validation's `FormInvalidError`, and a run that placed
- * issues, are `Invalid`.
+ * defect beside it; validation's `FormInvalidError`, and one after a `reject`
+ * call, are `Invalid`.
  */
 const outcomeOf = (
   exit: Exit.Exit<unknown, unknown>,
