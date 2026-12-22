@@ -283,11 +283,11 @@ typed, for a record refetched while the form is open.
   refusal's own error is caught inside `run`, such as by `Effect.catchTag`,
   which calls `reject` and succeeds. A defect ends the submit `Defect` and
   an interruption `Interrupted`, rejected or not.
-- Place a rejection inside `run`. One in a `tapError` around the submit is too
-  late for a request's own typed error: the submit has ended `Failure`. A
-  submit samples the `reject` count as its write of `$isSubmitting` returns.
-  Every call after that and before it ends belongs to it, even if the issues
-  clear; an earlier call refuses it only by the issues it leaves.
+- Place a rejection inside `run`. A `tapError` around the submit is too late
+  for a request's own typed error. A call counts from when the write of
+  `$isSubmitting` returns until `run` answers, even if its issues clear. An
+  earlier call refuses only by its issues, and a later one is not to be relied
+  on: after a success it only places them.
 - The form reads only the Effect `Exit` of `run` and recognizes no other
   library's result by its shape: a library's error that carries a `_tag`
   of `Failed`, `Defect`, or `Interrupted` is a `Failure` like any other.

@@ -343,6 +343,29 @@ describe("a reject from outside run", () => {
     stop();
   });
 
+  test("after run has succeeded, during its cleanup: Success, the issue still placed", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    let held: boolean | undefined;
+    const rejectOnInterrupt = Effect.never.pipe(
+      Effect.onInterrupt(() =>
+        Effect.sync(() => {
+          held = peek(form.$isSubmitting);
+          form.reject("taken");
+        }),
+      ),
+    );
+    const value = await Effect.runPromise(
+      form.submit(() =>
+        Effect.forkChild(rejectOnInterrupt, { startImmediately: true }).pipe(Effect.as(42)),
+      ),
+    );
+    expect(value).toBe(42);
+    expect(held).toBe(true);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Success", value: 42 });
+    expect(peek(form.$issues)).toHaveLength(1);
+  });
+
   test("during validation, with no issue, still ends it Invalid", async () => {
     using realm = testRealm();
     class Slow extends Form.Class({
