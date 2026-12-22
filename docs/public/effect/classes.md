@@ -33,6 +33,9 @@ formatter, and is never on the wire.
   the class body; a getter, or a method that takes `read`, is not cached.
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
+- Do not annotate a context field. The copy `.annotate` answers is not known as
+  one: `read.snapshot` holds its service, and `Model.restore` compares it as a
+  plain field. This is a known limitation.
 - An instance keeps its context service for life: `Model.restore` writes no
   model's context field, and does not compare that of a model it restores in
   place. Restored with another service object, equal or not, the held model
@@ -49,10 +52,12 @@ formatter, and is never on the wire.
   holds the new service, because each decode makes new boxes. A model without
   one is kept, with its first service, when its plain fields and its service
   are equal.
-- A context field inside a plain value is compared. Under an unequal service, a
-  plain field holding one throws `sorus/restore-plain-field`, and a collection
-  row that is no model is replaced; under an equal one, the restore succeeds
-  and the held value stays.
+- By default a context field inside a plain value is compared. Under an unequal
+  service, a plain field holding one throws `sorus/restore-plain-field`, and a
+  collection row that is no model is replaced; under an equal one, the restore
+  succeeds and the held value stays. A value whose schema has its own
+  `toEquivalence` is compared by that alone: where it answers true, the held
+  value stays with its service, and nothing throws.
 - By default `write.upsert`, `write.replaceAll`, and a `Collection.reconcile`
   given no `equals` compare a model row's context field beside its plain
   fields: an unequal service takes the given row, and an equal one, with equal
