@@ -1476,8 +1476,8 @@ below), and write their state where the realm already journals writes.
 - **Lifecycle.** The view's stop, a rollback of the update that made it,
   and `Realm.dispose` each remove its listener, and each marks the view
   disposed. A view nothing reaches any more is collected instead, with no
-  stop run. A disposed ordered view answers its last value, so a box its
-  factories read no longer rebuilds an order nothing keeps current. A view
+  stop run. A disposed ordered view stops calling its factories, so a box they
+  read no longer rebuilds an order nothing keeps current. A view
   is refused while an open stage holds writes to its collection
   (`sorus/view-staged-rows`): a listener hears the realm's rows, so the
   stage's rows would be missing from it.

@@ -1734,9 +1734,10 @@ there too.
       value of an ordered view, and a `group` or `groups` computed value of a
       grouped or totals view, obtained before `View.dispose`, does not throw
       and does not follow later row writes. An ordered view's values read the
-      last confirmed order (ruling 75), or, after a disposal inside an update,
-      the order and filter of the last row write: a comparator or filter
-      changed since then, in that update or an earlier one, is not applied.
+      last confirmed order (ruling 75), or, after a disposal inside an update
+      or one at which a confirmed factory, comparator, or filter throws, the
+      order and filter of the last row write: a comparator or filter changed
+      since then, in that update or an earlier one, is not applied.
       Calling or accessing one of them on the view after disposal throws
       `sorus/view-disposed`. Beta.1 keeps this behavior.
 
