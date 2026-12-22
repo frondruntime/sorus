@@ -157,6 +157,12 @@ Every part reads: `$value`, `$initial`, `$decoded`, `$output`, `$issues`,
 `$errors`, `$dirtyDecoded`, and `$path`. A list adds `$items`, each
 `{ key, part }`, with a key that stays with its item through moves.
 
+A form holds whatever its parts are given and redacts nothing. A computed
+keeps its last value until it is read again, after a `reset` or
+`Form.dispose` too: that is how computed values work, not a leak. A
+secret field decodes through `Schema.RedactedFromValue` from Effect, so
+the value is not printed by accident in a log or an inspector.
+
 ## Errors
 
 | Error | Code | Answers |
