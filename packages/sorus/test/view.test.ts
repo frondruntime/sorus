@@ -454,6 +454,46 @@ describe("View.ordered", () => {
     expect(usageCode(() => totals.groups)).toBe("sorus/view-disposed");
   });
 
+  test("grouped and totals computed values observed before View.dispose keep those values", () => {
+    using realm = testRealm();
+    const $orders = orders(realm);
+    Realm.update(realm, (_, write) => write.upsert($orders, order("a", "ann", 1)));
+    const grouped = View.grouped($orders, { groupOf: (row) => row.customer });
+    const totals = View.totals($orders, {
+      project: (row) => ({ group: row.customer, value: row.amount }),
+      arithmetic: integers,
+    });
+    const $group = grouped.group("ann");
+    const $groups = grouped.groups;
+    const $total = totals.group("ann");
+    const $totalGroups = totals.groups;
+    using group = follow(realm, (read) => read($group));
+    using groups = follow(realm, (read) => read($groups));
+    using total = follow(realm, (read) => read($total));
+    using totalGroups = follow(realm, (read) => read($totalGroups));
+    View.dispose(grouped);
+    View.dispose(totals);
+    // A row in "ann" and one in a new group: a live view would change every value.
+    Realm.update(realm, (_, write) => {
+      write.upsert($orders, order("b", "ann", 5));
+      write.upsert($orders, order("c", "bob", 2));
+    });
+    expect([group.count, groups.count, total.count, totalGroups.count]).toEqual([1, 1, 1, 1]);
+    expect(
+      Realm.untracked(realm, (read) => ({
+        group: read($group),
+        groups: read($groups),
+        total: read($total),
+        totalGroups: read($totalGroups),
+      })),
+    ).toEqual({
+      group: ["a"],
+      groups: ["ann"],
+      total: { count: 1, total: 1 },
+      totalGroups: ["ann"],
+    });
+  });
+
   test("Realm.dispose ends it, and testRealm reports one left running", () => {
     const realm = Realm.make();
     const view = View.ordered(orders(realm), { compare: byAmount });
@@ -612,6 +652,20 @@ describe("view review cases", () => {
       Realm.update(realm, (_read, write) => write($descending, true));
       expect(keys.last).toEqual([1]);
       expect(Realm.untracked(realm, (read) => read($keys))).toEqual([1]);
+    });
+
+    test("a disposal inside an update keeps the last row write's order over a later comparator change", () => {
+      using realm = testRealm();
+      const { $rows, $descending, view, $keys } = setup(realm);
+      Realm.update(realm, (_read, write) => {
+        write.upsert($rows, 1);
+        write.upsert($rows, 2);
+      });
+      Realm.update(realm, (_read, write) => write($descending, true));
+      Realm.update(realm, () => {
+        View.dispose(view);
+      });
+      expect(Realm.untracked(realm, (read) => read($keys))).toEqual([1, 2]);
     });
 
     test("a disposal inside an update that lands keeps the update's rows", () => {
