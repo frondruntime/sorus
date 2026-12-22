@@ -413,8 +413,8 @@ const refetched = (saved: { readonly country: "us" | "fr"; readonly state?: stri
   an interruption `Interrupted`, rejected or not.
 - Place a rejection inside `run`; one placed after the submit, in a
   `tapError` around it, finds the submit ended `Failure`. A `reject` call
-  from anywhere during the hold belongs to the submit, and a change that
-  clears its issues leaves the submit refused, with no issue.
+  during validation or `run` belongs to it, even if its issues are then cleared.
+  One from a `watch` or `autorun` of the hold's start refuses by issues only.
 - The form reads only the Effect `Exit` of `run` and recognizes no other
   library's result by its shape: a library's error that carries a `_tag`
   of `Failed`, `Defect`, or `Interrupted` is a `Failure` like any other.

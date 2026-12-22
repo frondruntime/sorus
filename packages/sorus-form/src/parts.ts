@@ -52,8 +52,10 @@ export interface Scope {
   /** Every `Form.checkEffect` made on a part of the form, so one left out of its entry throws. */
   readonly checkEffects: Array<CheckEffect>;
   /**
-   * How many times `reject` ran on a part of the form. A submit compares it
-   * before and after its run, so a run that called `reject` ends `Invalid`.
+   * How many times `reject` ran on a part of the form. A submit takes it after
+   * the update that starts its hold and compares it when its run ends: a call
+   * counted between them ends it `Invalid` when the run succeeds or fails with
+   * `FormInvalidError`, and any other failure of the run keeps its own outcome.
    * Not tracked: nothing reads it in a read.
    */
   readonly rejections: { count: number };
