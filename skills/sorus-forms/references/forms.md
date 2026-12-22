@@ -411,10 +411,10 @@ const refetched = (saved: { readonly country: "us" | "fr"; readonly state?: stri
   refusal's own error is caught inside `run`, such as by `Effect.catchTag`,
   which calls `reject` and succeeds. A defect ends the submit `Defect` and
   an interruption `Interrupted`, rejected or not.
-- Place a rejection inside `run`; one placed after the submit, in a
-  `tapError` around it, finds the submit ended `Failure`. A `reject` call
-  during validation or `run` belongs to it, even if its issues are then cleared.
-  One a `watch` makes as `$isSubmitting` turns true refuses by issues only.
+- Place a rejection inside `run`; one in a `tapError` around the submit finds
+  it ended `Failure`. A `reject` call during validation or `run` belongs to
+  the submit, even if its issues clear. One a `watch` makes as `$isSubmitting`
+  turns true refuses by issues only, unless an outer `Realm.update` defers it.
 - The form reads only the Effect `Exit` of `run` and recognizes no other
   library's result by its shape: a library's error that carries a `_tag`
   of `Failed`, `Defect`, or `Interrupted` is a `Failure` like any other.
