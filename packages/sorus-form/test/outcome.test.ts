@@ -240,6 +240,45 @@ describe("what clears it", () => {
   });
 });
 
+describe("a reject from a watch of the update that starts the hold", () => {
+  test("is not counted: with no issue the submit ends Success", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    let calls = 0;
+    const stop = Realm.watch(
+      realm,
+      (read) => read(form.$isSubmitting),
+      (active) => {
+        if (!active) return;
+        calls += 1;
+        form.reject([]);
+      },
+    );
+    expect(await Effect.runPromise(form.submit(() => Effect.succeed(42)))).toBe(42);
+    expect(calls).toBe(1);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Success", value: 42 });
+    stop();
+  });
+
+  test("with an issue, validation ends the submit Invalid and run is not called", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const stop = Realm.watch(
+      realm,
+      (read) => read(form.$isSubmitting),
+      (active) => {
+        if (active) form.reject("credentials");
+      },
+    );
+    let ran = false;
+    const exit = await Effect.runPromiseExit(form.submit(() => Effect.sync(() => (ran = true))));
+    expect(failureOf(exit)).toBeInstanceOf(FormInvalidError);
+    expect(ran).toBe(false);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    stop();
+  });
+});
+
 describe("in the realm", () => {
   test("the hold ends and the outcome lands in one update: one watch run", async () => {
     using realm = testRealm();
