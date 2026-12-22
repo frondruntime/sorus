@@ -278,6 +278,29 @@ describe("a reject from outside run", () => {
     stop();
   });
 
+  test("from a watch that an outer update defers, with no issue: it counts", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const stop = Realm.watch(
+      realm,
+      (read) => read(form.$isSubmitting),
+      (active) => {
+        if (active) form.reject([]);
+      },
+    );
+    let submit: Promise<Exit.Exit<unknown, unknown>> | undefined;
+    Realm.update(realm, () => {
+      // The run outlasts the update: a submit that ends inside it shows no watcher its hold.
+      submit = Effect.runPromiseExit(form.submit(() => Effect.sleep(5)));
+      return undefined;
+    });
+    expect(failureOf(await (submit as NonNullable<typeof submit>))).toBeInstanceOf(
+      FormInvalidError,
+    );
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    stop();
+  });
+
   test("during validation, with no issue, still ends it Invalid", async () => {
     using realm = testRealm();
     class Slow extends Form.Class({
