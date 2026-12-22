@@ -1271,4 +1271,42 @@ describe("a disposed ordered view keeps the confirmed order", () => {
     });
     expect(Realm.untracked(realm, (read) => read(keys))).toEqual([1]);
   });
+
+  test.each([
+    "compare factory",
+    "comparator",
+    "filter factory",
+    "filter",
+  ] as const)("a %s that throws at disposal leaves the order of the last row write", (fails) => {
+    using realm = testRealm();
+    const $rows = Collection.make(realm, { keyOf: (value: number) => value });
+    const $descending = Box.make(realm, false);
+    const $failing = Box.make(realm, false);
+    const fail = (): never => {
+      throw new Error("refused");
+    };
+    const view = View.ordered($rows, {
+      compare: (read) => {
+        const sign = read($descending) ? -1 : 1;
+        const failing = read($failing);
+        if (failing && fails === "compare factory") fail();
+        return failing && fails === "comparator" ? fail : (left, right) => sign * (left - right);
+      },
+      filter: (read) => {
+        const failing = read($failing);
+        if (failing && fails === "filter factory") fail();
+        return failing && fails === "filter" ? fail : () => true;
+      },
+    });
+    Realm.update(realm, (_read, write) => {
+      write.upsert($rows, 1);
+      write.upsert($rows, 2);
+    });
+    const keys = view.keys;
+    Realm.update(realm, (_read, write) => write($descending, true));
+    expect(Realm.untracked(realm, (read) => read(keys))).toEqual([2, 1]);
+    Realm.update(realm, (_read, write) => write($failing, true));
+    View.dispose(view);
+    expect(Realm.untracked(realm, (read) => read(keys))).toEqual([1, 2]);
+  });
 });
