@@ -1,8 +1,8 @@
 {
-  "packages/sorus-core": "1.0.0-beta.0",
-  "packages/sorus": "1.0.0-beta.0",
-  "packages/sorus-effect": "1.0.0-beta.0",
-  "packages/sorus-react": "1.0.0-beta.0",
-  "packages/sorus-form": "1.0.0-beta.0",
-  "packages/sorus-form-react": "1.0.0-beta.0"
+  "packages/sorus-core": "1.0.0-beta.1",
+  "packages/sorus": "1.0.0-beta.1",
+  "packages/sorus-effect": "1.0.0-beta.1",
+  "packages/sorus-react": "1.0.0-beta.1",
+  "packages/sorus-form": "1.0.0-beta.1",
+  "packages/sorus-form-react": "1.0.0-beta.1"
 }

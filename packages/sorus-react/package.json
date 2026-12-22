@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-react",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "description": "React hooks for Sorus: useValue, useValues, useSelect, and a realm provider.",
   "license": "MIT",
   "author": {
@@ -53,10 +53,10 @@
     "bench": "bun --conditions=source bench/render.tsx"
   },
   "dependencies": {
-    "@frondruntime/sorus-core": "1.0.0-beta.0"
+    "@frondruntime/sorus-core": "1.0.0-beta.1"
   },
   "peerDependencies": {
-    "@frondruntime/sorus": "1.0.0-beta.0",
+    "@frondruntime/sorus": "1.0.0-beta.1",
     "react": ">=19"
   },
   "devDependencies": {

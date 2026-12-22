@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.0.0-beta.1](https://github.com/frondruntime/sorus/compare/sorus-effect-v1.0.0-beta.0...sorus-effect-v1.0.0-beta.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **sorus:** release views with their collections ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+* **sorus:** remove row listener if view registration fails ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+
+
+### Performance Improvements
+
+* **sorus:** store view weak references directly ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+
+
+### Documentation
+
+* say FormInvalidError may hold no issue after reject ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+* **sorus-effect:** state how context fields are compared in restore, rows and snapshots ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+* **sorus-form:** a form redacts nothing; a secret field decodes to Redacted ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+* **sorus-form:** say how a submit ends and when it counts a reject ([af82f1b](https://github.com/frondruntime/sorus/commit/af82f1b8821ad29ed3855345d776ea402d428693))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @frondruntime/sorus bumped to 1.0.0-beta.1
+    * @frondruntime/sorus-core bumped to 1.0.0-beta.1
+  * peerDependencies
+    * @frondruntime/sorus bumped from 1.0.0-beta.0 to 1.0.0-beta.1
+
 ## [1.0.0-beta.0](https://github.com/frondruntime/sorus/compare/sorus-effect-v0.4.1...sorus-effect-v1.0.0-beta.0) (2026-12-21)
 
 
