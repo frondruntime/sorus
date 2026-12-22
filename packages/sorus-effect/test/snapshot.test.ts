@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { held, testRealm } from "@frondruntime/sorus/testing";
-import { Context, Equal, Hash, Schema } from "effect";
+import { Context, Equal, Schema } from "effect";
 import {
   Box,
   Collection,
@@ -663,7 +663,7 @@ describe("a Model.context field under another service", () => {
     expect(Collection.reconcile([first], [next], { keyOf: (item) => item.id })[0]).toBe(next);
   });
 
-  test("a service with [Equal.symbol] and no [Hash.symbol] is not retained", () => {
+  test("a service with [Equal.symbol], no [Hash.symbol], and another hash is not retained", () => {
     class Bare {
       constructor(
         readonly code: string,
@@ -693,9 +693,6 @@ describe("a Model.context field under another service", () => {
     }) {
       [Equal.symbol](that: unknown): boolean {
         return that instanceof Own && that.id === this.id;
-      }
-      [Hash.symbol](): number {
-        return Hash.number(this.id);
       }
     }
     class Holder extends Model.Schema<Holder>("Holder")({
