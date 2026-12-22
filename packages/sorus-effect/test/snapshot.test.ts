@@ -512,3 +512,56 @@ describe("restoring a collection after its last model row was removed", () => {
     expect(Realm.untracked(realm, (read) => read.row($rows, 1))).toBeUndefined();
   });
 });
+
+describe("a Model.context field under another service", () => {
+  class Money extends Context.Service<Money, { readonly code: string }>()("Money") {}
+  class Line extends Model.Schema<Line>("Line")({
+    id: Schema.Number,
+    money: Model.context(Money),
+  }) {}
+  class Book extends Model.Schema<Book>("Book")({
+    $lines: Model.collectionField(Line, { keyOf: (line) => line.id }),
+  }) {}
+  const usd = Context.make(Money, { code: "USD" });
+  const eur = Context.make(Money, { code: "EUR" });
+
+  test("after Model.restore a collection holds rows with both services", () => {
+    using realm = testRealm();
+    const book = Model.decode(realm, Book, usd)({ lines: [{ id: 1 }] });
+    const first = Realm.untracked(realm, (read) => read.row(book.$lines, 1));
+    Model.restore(realm, Book, eur)(book, { lines: [{ id: 1 }, { id: 2 }] });
+    const rows = Realm.untracked(realm, (read) => read(book.$lines.rows));
+    expect(rows[0]).toBe(first as Line);
+    expect(rows.map((line) => line.money.code)).toEqual(["USD", "EUR"]);
+  });
+
+  test("write.upsert and write.replaceAll take a model row with another service", () => {
+    using realm = testRealm();
+    const rows = Model.decode(realm, Book, usd)({ lines: [] }).$lines;
+    const line = (context: typeof usd) => Model.decode(realm, Line, context)({ id: 1 });
+    const row = () => Realm.untracked(realm, (read) => read.row(rows, 1));
+    const held = line(usd);
+    Realm.update(realm, (_read, write) => write.upsert(rows, held));
+    Realm.update(realm, (_read, write) => write.upsert(rows, line(usd)));
+    expect(row()).toBe(held);
+    const upserted = line(eur);
+    Realm.update(realm, (_read, write) => write.upsert(rows, upserted));
+    expect(row()).toBe(upserted);
+    Realm.update(realm, (_read, write) => write.replaceAll(rows, [line(eur)]));
+    expect(row()).toBe(upserted);
+    const replacing = line(usd);
+    Realm.update(realm, (_read, write) => write.replaceAll(rows, [replacing]));
+    expect(row()).toBe(replacing);
+  });
+
+  test("a snapshot writes a plain row's context field as the service object", () => {
+    const Row = Schema.Struct({ id: Schema.Number, money: Model.context(Money) });
+    class Ledger extends Model.Schema<Ledger>("Ledger")({
+      $rows: Model.collectionField(Row, { keyOf: (row) => row.id }),
+    }) {}
+    using realm = testRealm();
+    const ledger = Model.decode(realm, Ledger, usd)({ rows: [{ id: 1 }] });
+    const rows = Realm.untracked(realm, (read) => read.snapshot(ledger.$rows));
+    expect(rows[0]?.money).toBe(Context.get(usd, Money));
+  });
+});
