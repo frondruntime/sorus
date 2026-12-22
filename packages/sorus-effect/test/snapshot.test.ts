@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { held, testRealm } from "@frondruntime/sorus/testing";
-import { Context, Schema } from "effect";
+import { Context, Equal, Hash, Schema } from "effect";
 import {
   Box,
   Collection,
@@ -10,6 +10,7 @@ import {
   Model,
   Realm,
   type Snapshot,
+  Source,
   Stage,
   ValueRejectedError,
 } from "../src/index.ts";
@@ -513,6 +514,8 @@ describe("restoring a collection after its last model row was removed", () => {
   });
 });
 
+const peek = Source.peek;
+
 describe("a Model.context field under another service", () => {
   class Money extends Context.Service<Money, { readonly code: string }>()("Money") {}
   class Line extends Model.Schema<Line>("Line")({
@@ -658,5 +661,82 @@ describe("a Model.context field under another service", () => {
     const first = label();
     const next = label();
     expect(Collection.reconcile([first], [next], { keyOf: (item) => item.id })[0]).toBe(next);
+  });
+
+  test("a service with [Equal.symbol] and no [Hash.symbol] is not retained", () => {
+    class Bare {
+      constructor(
+        readonly code: string,
+        readonly note: string,
+      ) {}
+      [Equal.symbol](that: unknown): boolean {
+        return that instanceof Bare && that.code === this.code;
+      }
+    }
+    class Currency extends Context.Service<Currency, Bare>()("Currency") {}
+    class Row extends Model.Schema<Row>("Row")({ money: Model.context(Currency) }) {}
+    class Holder extends Model.Schema<Holder>("Holder")({ $row: Model.boxField(Row) }) {}
+    using realm = testRealm();
+    const first = Context.make(Currency, new Bare("USD", "a"));
+    const second = Context.make(Currency, new Bare("USD", "b"));
+    const holder = Model.decode(realm, Holder, first)({ row: {} });
+    const held = peek(holder.$row);
+    Model.restore(realm, Holder, second)(holder, { row: {} });
+    expect(peek(holder.$row)).not.toBe(held);
+  });
+
+  test("a model class's own [Equal.symbol] keeps the held model under an unequal service", () => {
+    class Own extends Model.Schema<Own>("Own")({
+      id: Schema.Number,
+      $count: Model.boxField(Schema.Number),
+      money: Model.context(Money),
+    }) {
+      [Equal.symbol](that: unknown): boolean {
+        return that instanceof Own && that.id === this.id;
+      }
+      [Hash.symbol](): number {
+        return Hash.number(this.id);
+      }
+    }
+    class Holder extends Model.Schema<Holder>("Holder")({
+      $one: Model.boxField(Own),
+      $rows: Model.collectionField(Own, { keyOf: (row) => row.id }),
+    }) {}
+    using realm = testRealm();
+    const holder = Model.decode(
+      realm,
+      Holder,
+      usd,
+    )({
+      one: { id: 1, count: 1 },
+      rows: [{ id: 2, count: 1 }],
+    });
+    const one = peek(holder.$one);
+    const row = Realm.untracked(realm, (read) => read.row(holder.$rows, 2)) as Own;
+    Model.restore(
+      realm,
+      Holder,
+      eur,
+    )(holder, {
+      one: { id: 1, count: 9 },
+      rows: [{ id: 2, count: 1 }],
+    });
+    expect(peek(holder.$one)).toBe(one);
+    expect(peek(one.$count)).toBe(1);
+    const writes = [
+      (next: Own) => Realm.update(realm, (_read, write) => write.upsert(holder.$rows, next)),
+      (next: Own) => Realm.update(realm, (_read, write) => write.replaceAll(holder.$rows, [next])),
+    ];
+    for (const [index, apply] of writes.entries()) {
+      apply(Model.decode(realm, Own, eur)({ id: 2, count: index + 5 }));
+      expect(Realm.untracked(realm, (read) => read.row(holder.$rows, 2))).toBe(row);
+      expect(peek(row.$count)).toBe(index + 5);
+      expect(row.money.code).toBe("USD");
+    }
+    const given = Model.decode(realm, Own, eur)({ id: 2, count: 8 });
+    const result = Collection.reconcile([row], [given], { keyOf: (item) => item.id });
+    expect(result[0]).toBe(row);
+    expect(peek(row.$count)).toBe(8);
+    expect(row.money.code).toBe("USD");
   });
 });
