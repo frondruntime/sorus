@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-core",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "description": "Sorus's glitch-free reactive graph, with no runtime dependencies.",
   "license": "MIT",
   "author": {
