@@ -38,23 +38,29 @@ formatter, and is never on the wire.
   place. Restored with another service object, equal or not, the held model
   and each collection row restored in place keep the first, and a row of a
   new key holds the second, so one collection holds both.
-- A context field that is compared is compared by its schema's equivalence,
-  Effect's `Equal.equals`, not by reference: two separately allocated
-  `{ code: "USD" }` services are equal, and two whose methods are separate
-  closures are not. A service or model class that defines `[Equal.symbol]`
-  decides the equality of its own instances by that method.
-- A box field keeps or replaces its model value by the class's equivalence. A
-  model with a `$` field is replaced by the decoded one, which holds the new
-  service, because each decode makes new boxes. A model without one is kept,
-  with its first service, when its plain fields and its service are equal.
+- A context service is compared by Effect's `Equal.equals`, not by reference:
+  two separately allocated `{ code: "USD" }` services are equal, and two whose
+  methods are separate closures are not. `Equal.equals` compares hashes first,
+  so a service that defines `[Equal.symbol]` defines a `[Hash.symbol]` that
+  agrees with it, or equal services compare unequal.
+- By default a box field keeps or replaces its model value by the class's
+  equivalence. A model with a `$` field is replaced by the decoded one, which
+  holds the new service, because each decode makes new boxes. A model without
+  one is kept, with its first service, when its plain fields and its service
+  are equal.
 - A context field inside a plain value is compared. Under an unequal service, a
   plain field holding one throws `sorus/restore-plain-field`, and a collection
   row that is no model is replaced; under an equal one, the restore succeeds
   and the held value stays.
-- `write.upsert`, `write.replaceAll`, and a `Collection.reconcile` given no
-  `equals` compare a model row's context field beside its plain fields: an
-  unequal service takes the given row, and an equal one, with equal plain
-  fields, keeps the held row and its service.
+- By default `write.upsert`, `write.replaceAll`, and a `Collection.reconcile`
+  given no `equals` compare a model row's context field beside its plain
+  fields: an unequal service takes the given row, and an equal one, with equal
+  plain fields, keeps the held row and its service.
+- A model class's own `[Equal.symbol]` replaces both defaults: it is called
+  directly, with no hash compared, and alone decides. Where it answers true,
+  whatever the services and `$` values, a box field keeps the held model and
+  writes nothing into it. A row write keeps the held row, with its plain
+  fields and service, and writes the given row's `$` values into its boxes.
 - Encoding gives the wire fields alone and reads each `$` field as `read`
   does, so in a computed value it tracks and the value recomputes on a field
   write.
