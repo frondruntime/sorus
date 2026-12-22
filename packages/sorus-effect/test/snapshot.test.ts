@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { held, testRealm } from "@frondruntime/sorus/testing";
-import { Context, Equal, Schema } from "effect";
+import { Context, Equal, Hash, Schema } from "effect";
 import {
   Box,
   Collection,
@@ -683,6 +683,31 @@ describe("a Model.context field under another service", () => {
     const held = peek(holder.$row);
     Model.restore(realm, Holder, second)(holder, { row: {} });
     expect(peek(holder.$row)).not.toBe(held);
+  });
+
+  test("a service with [Equal.symbol] and a matching [Hash.symbol] is retained", () => {
+    class Matching {
+      constructor(
+        readonly code: string,
+        readonly note: string,
+      ) {}
+      [Equal.symbol](that: unknown): boolean {
+        return that instanceof Matching && that.code === this.code;
+      }
+      [Hash.symbol](): number {
+        return Hash.string(this.code);
+      }
+    }
+    class Currency extends Context.Service<Currency, Matching>()("Currency") {}
+    class Row extends Model.Schema<Row>("Row")({ money: Model.context(Currency) }) {}
+    class Holder extends Model.Schema<Holder>("Holder")({ $row: Model.boxField(Row) }) {}
+    using realm = testRealm();
+    const first = Context.make(Currency, new Matching("USD", "a"));
+    const second = Context.make(Currency, new Matching("USD", "b"));
+    const holder = Model.decode(realm, Holder, first)({ row: {} });
+    const held = peek(holder.$row);
+    Model.restore(realm, Holder, second)(holder, { row: {} });
+    expect(peek(holder.$row)).toBe(held);
   });
 
   test("a model class's own [Equal.symbol] keeps the held model under an unequal service", () => {

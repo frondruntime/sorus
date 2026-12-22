@@ -301,6 +301,48 @@ describe("a reject from outside run", () => {
     stop();
   });
 
+  test("from a scheduled watch of the hold, with no issue: it counts", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const stop = Realm.watch(
+      realm,
+      (read) => read(form.$isSubmitting),
+      (active) => {
+        if (active) form.reject([]);
+      },
+      { scheduler: queueMicrotask },
+    );
+    const exit = await Effect.runPromiseExit(form.submit(() => Effect.sleep(5)));
+    expect(failureOf(exit)).toBeInstanceOf(FormInvalidError);
+    expect((failureOf(exit) as FormInvalidError).issues).toEqual([]);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    stop();
+  });
+
+  test("a submit that ends inside an outer update shows no watcher its hold: Success", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    let calls = 0;
+    const stop = Realm.watch(
+      realm,
+      (read) => read(form.$isSubmitting),
+      (active) => {
+        if (!active) return;
+        calls += 1;
+        form.reject([]);
+      },
+    );
+    let submit: Promise<number> | undefined;
+    Realm.update(realm, () => {
+      submit = Effect.runPromise(form.submit(() => Effect.succeed(42)));
+      return undefined;
+    });
+    expect(await submit).toBe(42);
+    expect(calls).toBe(0);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Success", value: 42 });
+    stop();
+  });
+
   test("during validation, with no issue, still ends it Invalid", async () => {
     using realm = testRealm();
     class Slow extends Form.Class({
