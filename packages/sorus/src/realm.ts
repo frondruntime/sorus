@@ -279,6 +279,13 @@ export interface RealmOptions {
   readonly name?: string;
 }
 
+interface Registration {
+  readonly label: string;
+  readonly stop: () => void;
+}
+
+const minimumViewSweepInterval = 32;
+
 export class ObservableRealm implements Realm {
   declare readonly [realmBrand]: true;
   /** `Realm.dispose(this)`, set on the prototype where the runtime has `Symbol.dispose`. */
@@ -325,11 +332,11 @@ export class ObservableRealm implements Realm {
   scheduledRuns = 0;
   /**
    * What `Realm.dispose` stops besides the graph's own watches and reactions:
-   * each autorun, `Collection.onRowChange` listener, and open stage, by its label for
-   * `testRealm`'s report. Added when each starts and deleted when it stops,
-   * never on a read or a write.
+   * each autorun, row listener, and open stage, in registration order.
+   * A view's collection owns its listener, so its realm entry is weak.
    */
-  readonly registered = new Set<{ readonly label: string; readonly stop: () => void }>();
+  private readonly registered = new Set<Registration | WeakRef<Registration["stop"]>>();
+  private viewsUntilSweep = minimumViewSweepInterval;
   /**
    * What sibling packages run when the realm is disposed, before anything
    * stops: `sorus-effect` ends `Program.changes` and interrupts `Program.watchScoped` there.
@@ -385,26 +392,52 @@ export class ObservableRealm implements Realm {
   drainScheduled = false;
 
   /** Keeps `stop` for `Realm.dispose` and returns the stop to hand out, which forgets it. */
-  register(label: string, stop: () => void): () => void {
+  register(label: string, stop: () => void, weak = false): () => void {
     // A completed handle can stay in a caller's cleanup list. Drop both
     // the callback and the registry it shared with other live handles.
     let registry: typeof this.registered | undefined = this.registered;
     let release: (() => void) | undefined = stop;
-    const entry = {
-      label,
-      // Forgotten once `stop` returns: one that throws stays kept, and
-      // `Realm.dispose` stops it again.
-      stop: () => {
-        const entries = registry;
-        if (entries === undefined || release === undefined) return;
-        release();
-        entries.delete(entry);
-        registry = undefined;
-        release = undefined;
-      },
+    // Forgotten once `stop` returns: one that throws stays kept, and
+    // `Realm.dispose` stops it again.
+    const unregister = () => {
+      const entries = registry;
+      if (entries === undefined || release === undefined) return;
+      release();
+      entries.delete(entry);
+      registry = undefined;
+      release = undefined;
     };
+    // The listener reaches the view, which retains this very stop function.
+    const entry = weak ? new WeakRef(unregister) : { label, stop: unregister };
     this.registered.add(entry);
-    return entry.stop;
+    return unregister;
+  }
+
+  registerView(label: string, stop: () => void): () => void {
+    if (--this.viewsUntilSweep === 0) {
+      for (const entry of this.registered) {
+        if ("deref" in entry && entry.deref() === undefined) this.registered.delete(entry);
+      }
+      // Keep the sweep cost proportional to the number of registrations.
+      this.viewsUntilSweep = Math.max(minimumViewSweepInterval, this.registered.size);
+    }
+    return this.register(label, stop, true);
+  }
+
+  /** Snapshots live stops in order and removes collected views. */
+  registrationStops(): Array<Registration["stop"]> {
+    const stops: Array<Registration["stop"]> = [];
+    for (const entry of this.registered) {
+      const stop = "deref" in entry ? entry.deref() : entry.stop;
+      if (stop === undefined) this.registered.delete(entry);
+      else stops.push(stop);
+    }
+    return stops;
+  }
+
+  /** The labeled registrations reported by testRealm, where all stops are strong. */
+  testRegistrations(): Array<Registration> {
+    return [...this.registered].filter((entry) => "stop" in entry);
   }
 
   /** Throws once disposal began: `what` cannot start in this realm. */
@@ -733,9 +766,9 @@ export const disposeRealm = (realm: Realm): void => {
         }
       }
       owner.disposeListeners.clear();
-      for (const entry of [...owner.registered].reverse()) {
+      for (const stop of owner.registrationStops().reverse()) {
         try {
-          entry.stop();
+          stop();
         } catch (error) {
           core.reportAside(error);
         }

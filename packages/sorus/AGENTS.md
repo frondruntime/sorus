@@ -109,7 +109,8 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
    Never weaken a schema box's check for speed.
 5. **A derived value is a `$` property in the class body:**
    `readonly $total = Computed.make(this.realm, (read) => ...)`. A plain getter has
-   no `read` to call; a method that takes `read` is not cached.
+   no `read` to call; a method that takes `read` is not cached. A replaced
+   row's computed values need no disposal.
 6. **A model is a class with `$` fields, and writes through its methods.**
    - Without Effect, it extends `Model`:
      `class Todo extends Model { readonly $done = Box.make(this.realm, false) }`,
@@ -144,8 +145,14 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
      `View.totals` with integer or bigint arithmetic. A `Computed.make` that
      sorts `$items.rows` sorts every row on each change. Callbacks are a
      function of the row, which is never changed after it is written; the
-     view is made once on its owner and disposed with `View.dispose` where
-     the owner ends.
+     view is made once on its owner. Call `View.dispose` when the owner of a
+     view over an outliving collection ends, including on box replacement
+     and row removal. The collection keeps it updating until `View.dispose`
+     or `Realm.dispose`. Create these views outside a model restored from
+     data. Each `Model.restore` leaves one registration per such view the
+     temporary decoded instances make. A view over the owner's own
+     collection is collected with it. A `testRealm` holds every view until
+     `View.dispose`.
    - Any other value kept a row at a time over a collection is a box written by
      `Collection.onRowChange($items, (change, read, write) => ...)`, which runs in the
      writer's update. A `Computed.make` that reduces `$items.rows` reruns over
@@ -325,9 +332,9 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       `FormInvalidError` after showing and focusing the issues, holds
       `$isSubmitting` until `run` ends, and refuses a second submit with
       `FormSubmittingError`. A server's refusal goes back through
-      `form.reject(issues)` inside `run`, which ends the submit `Invalid`;
-      read how the last submit ended from `form.$submitOutcome`, never from
-      a box of the application's.
+      `form.reject(issues)` inside `run`, which then succeeds: the submit
+      ends `Invalid`, or `Failure` if `run` fails with its own error. Read
+      it from `form.$submitOutcome`, never from a box of the application's.
     - A saved record's inputs go to `make`, from a static method when
       computed from the dependencies. Take a refetched record with
       `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
@@ -381,8 +388,11 @@ const Row = memo(function Row({ todo }: { readonly todo: Todo }) {
   with `using realm = testRealm()` and records what a select changed to
   with `using values = record(realm, select)`, both from
   `@frondruntime/sorus/testing`; the realm's dispose throws if a watch, an
-  autorun, a `Source.observe`, a `Collection.onRowChange` listener, or a
-  stage is still running, and disposes the realm either way. An autorun,
+  autorun, a `Source.observe`, a `Collection.onRowChange` listener, a view,
+  a `Realm.onUpdate` listener, or a stage is still running, and disposes the
+  realm either way. `Model.restore` of a model that makes a view fails that
+  check, since its temporary instance cannot be disposed: test it in a
+  `Realm.make` realm. An autorun,
   a watch with its own effect, or a `Source.observe` is held with
   `using _ = held(stop)`, so a failed assertion still stops it.
   `retainedKeys($items)` names the keys a collection still keeps something

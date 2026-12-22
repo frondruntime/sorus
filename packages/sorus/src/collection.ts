@@ -1765,9 +1765,6 @@ export const listenRows = <Key, Value>(
         );
       }
       const listening = keyed.listen(listener, view);
-      // A visible stage that wrote the collection replays through the new
-      // listener as this update ends, so what it shows includes the listener's writes.
-      realm.stack?.invalidate();
       // Every way the listener ends tells the caller: its stop, a rollback
       // of the update that added it, and `Realm.dispose`.
       const remove =
@@ -1777,8 +1774,16 @@ export const listenRows = <Key, Value>(
               listening();
               onStopped();
             };
-      stop = realm.register(label, remove);
+      try {
+        stop = view ? realm.registerView(label, remove) : realm.register(label, remove);
+      } catch (error) {
+        listening();
+        throw error;
+      }
       realm.recordUndo(stop);
+      // A visible stage that wrote the collection replays through the new
+      // listener as this update ends, so what it shows includes the listener's writes.
+      realm.stack?.invalidate();
       keyed.replay(listener);
     });
   } catch (error) {

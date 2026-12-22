@@ -89,6 +89,8 @@ export const held = (stop: () => void): Disposable => withDispose({}, stop);
 export const testRealm = (options?: RealmOptions): Realm & Disposable => {
   const realm = createRealm(options);
   const owner = realm as ObservableRealm;
+  // Report every view left open, regardless of when garbage collection runs.
+  owner.registerView = owner.register;
   const core: Graph = owner.core;
   const watches = new Set<{ readonly label: string; readonly stop: () => void }>();
   const watchInCore = core.watch.bind(core);
@@ -115,16 +117,15 @@ export const testRealm = (options?: RealmOptions): Realm & Disposable => {
     if (owner.status !== "open") {
       return;
     }
-    const problems = [...owner.registered, ...watches].map(
-      (entry) => `${entry.label} still running`,
-    );
+    const registrations = owner.testRegistrations();
+    const problems = [...registrations, ...watches].map((entry) => `${entry.label} still running`);
     const open = openParts(realm);
     if (open.length === 0) {
       disposeRealm(realm);
     } else {
       // Not at rest, so `Realm.dispose` would refuse: stop what the realm
       // registered by hand, so a failed test leaves nothing running.
-      for (const entry of [...owner.registered].reverse()) {
+      for (const entry of registrations.reverse()) {
         try {
           entry.stop();
         } catch {

@@ -41,6 +41,24 @@ describe("submit(run)", () => {
     Realm.dispose(realm);
   });
 
+  test("reset inside run writes the fields and keeps the hold", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const { email } = form.fields;
+    email.change("c@d");
+    const seen: Array<unknown> = [];
+    await Effect.runPromise(
+      form.submit(() =>
+        Effect.sync(() => {
+          form.reset();
+          seen.push(peek(email.$value), peek(form.$isSubmitting));
+        }),
+      ),
+    );
+    expect(seen).toEqual(["a@b", true]);
+    expect(peek(form.$isSubmitting)).toBe(false);
+  });
+
   test("a second submit while one holds the form fails with FormSubmittingError, and the first goes on", async () => {
     const realm = Realm.make();
     const form = SignIn.make(realm);

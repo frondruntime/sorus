@@ -174,8 +174,11 @@ typed, for a record refetched while the form is open.
   nothing, and its key is left out of the group's record. Only a part
   declared `optional: true` takes `$isIncluded`, and it must: the key is
   optional in the decoded type, so the declaration and the type agree.
-  `$isDisabled: true` keeps a part decoded and submitted, and read-only for
-  the input. Both are inherited by every part below.
+  `$isDisabled: true` keeps a part decoded and submitted; `$isDisabled` and
+  `Form.bind`'s `disabled` read true, and the view disables the input from
+  them. The kit refuses no write: `change`, the binding's `onChange`,
+  `clear`, and `reset` still write a disabled part. Both are inherited by
+  every part below.
 - `normalize` runs on every `change` of a field, untracked: a mask, a case,
   a cap on decimals. `Form.field(schema, { normalize: (input) => input })`
   is the field's own; an entry's `normalize: (read, input) => input`
@@ -253,6 +256,12 @@ typed, for a record refetched while the form is open.
   record, dependent options, autosave, progress, and retries are the
   application's, or the library that runs the request: each tracks its own
   status.
+- A submit freezes no input. While `submit(run)` holds the form,
+  `$isDisabled` and `Form.bind`'s `disabled` do not read `$isSubmitting`,
+  and `change`, `clear`, and `reset` write as before; `reset` does not end
+  the hold. `run` receives the value decoded when validation ended, so a
+  later write is not in it. A view that locks its inputs reads
+  `$isSubmitting` beside `disabled`.
 - `$submitOutcome`, on a form only, is how the last `submit(run)` ended:
   `Success` with `value`, `Invalid`, `Failure` with `error`, `Defect` with
   `defect`, or `Interrupted`, read from the `Exit` of `run`. A typed failure
@@ -264,13 +273,21 @@ typed, for a record refetched while the form is open.
   disposed realm gets no write. The payloads are `unknown` on the member,
   because `run` is given at the call; `submit(run)` stays typed for its
   caller, and a view narrows `error` with `instanceof` or its `_tag`.
-- A `run` that places issues with `reject`, on the form or any part of it,
-  ends the submit `Invalid` and fails it with `FormInvalidError` holding
-  the form's issues, whatever `run` answered: a refused sign-in is never a
-  `Success` beside its issue. Place a rejection inside `run`; one placed
-  after the submit, in a `tapError` around it, finds the submit ended
-  `Failure`. An issue placed by anything during the hold belongs to the
-  submit.
+- A `run` that calls `reject`, on the form or any part of it, even with
+  `[]`, ends the submit `Invalid` when it then succeeds or fails with
+  `FormInvalidError`. On success the submit fails with `FormInvalidError`
+  holding the form's issues, whatever `run` answered.
+- A `run` that fails with any other typed error ends the submit `Failure`
+  and fails it with that error, though the issues it placed stay; a
+  `FormInvalidError` with no `reject` call is a `Failure` too. So a
+  refusal's own error is caught inside `run`, such as by `Effect.catchTag`,
+  which calls `reject` and succeeds. A defect ends the submit `Defect` and
+  an interruption `Interrupted`, rejected or not.
+- Place a rejection inside `run`. A `tapError` around the submit is too late
+  for a request's own typed error. A call counts from when the write of
+  `$isSubmitting` returns until `run` answers, even if its issues clear. An
+  earlier call refuses only by its issues, and a later one is not to be relied
+  on: after a success it only places them.
 - The form reads only the Effect `Exit` of `run` and recognizes no other
   library's result by its shape: a library's error that carries a `_tag`
   of `Failed`, `Defect`, or `Interrupted` is a `Failure` like any other.
@@ -387,6 +404,12 @@ Every part reads: `$value`, `$initial`, `$decoded`, `$output`, `$issues`,
 `$errors`, `$dirtyDecoded`, and `$path`. A list adds `$items`, each
 `{ key, part }`, with a key that stays with its item through moves.
 
+A form holds whatever its parts are given and redacts nothing. A computed
+keeps its last value until it is read again, after a `reset` or
+`Form.dispose` too: that is how computed values work, not a leak. A
+secret field decodes through `Schema.RedactedFromValue` from Effect, so
+the value is not printed by accident in a log or an inspector.
+
 ## Errors
 
 | Error | Code | Answers |
@@ -412,7 +435,7 @@ Every part reads: `$value`, `$initial`, `$decoded`, `$output`, `$issues`,
 | `sorus-form: <entry> holds normalize, and the part is a <kind>; only a field normalizes its input` | `sorus-form/normalize-not-field` | `normalize` in a group's or a list's entry. |
 | `sorus-form: insert got index <n>, outside a list of <length> items` | `sorus-form/index-out-of-range` | `insert`, `move`, or `swap` with an index outside the list. |
 | `sorus-form: remove got key <key>, which names no item of the list` | `sorus-form/unknown-item` | `remove` with a key no item holds. |
-| `sorus-form: the form has <n> issues: ...` | `_tag` `FormInvalidError` | `submit` or `reveal` found issues; `issues` holds each, with its path. |
+| `sorus-form: the form has <n> issues: ...` | `_tag` `FormInvalidError` | `submit` or `reveal` found issues, or `run` called `reject` and succeeded; `issues` holds each, with its path, and may be empty. |
 | `sorus-form: a submit is already running; $isSubmitting reads true until it ends` | `_tag` `FormSubmittingError` | A submit while `submit(run)` holds the form. It counts nothing. |
 | `sorus-form-react: useFormContext(<Class>) found no FormProvider above with a form of that class` | `sorus-form-react/no-form` | `useFormContext` with no provider of that class above it. |
 

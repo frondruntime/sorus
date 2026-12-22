@@ -696,7 +696,8 @@ there too.
       whether read or not, so a read after hours of quiet is current
       without an `O(n log n)` rebuild. `Realm.dispose` disposes it,
       `testRealm` reports one left open, and a read through a disposed view
-      throws `sorus/view-disposed`.
+      throws `sorus/view-disposed`. Amended by 91: the collection keeps a
+      view, and the realm holds it weakly.
     - A view is refused while an open stage holds writes to its collection
       (`sorus/view-staged-rows`): its listener hears the realm's rows, and
       would miss the staged ones.
@@ -1679,7 +1680,7 @@ there too.
     one `linked-versions` group with `prerelease` versioning of type `beta`,
     so a fix to any package moves all six to `1.0.0-beta.1`. The first beta
     is pinned in the public repository by a per-package `release-as`, which
-    the next export drops. A prerelease publishes under `next`, so `latest`
+    now names `1.0.0-beta.1`. A prerelease publishes under `next`, so `latest`
     keeps 0.4.1 until 1.0.0. Amends 86: the forms keep their own entry in
     `scripts/release/packages.ts` and name the core by a caret range, which
     the shared version satisfies.
@@ -1689,6 +1690,59 @@ there too.
     - `1.0.0-rc.0` waits for three dated proofs: an application on Frond's
       beta for a week, the forms in an application including React Native,
       and Hermes numbers against the budget.
+
+91. **A realm holds a view weakly** (2026-12-21). An application
+    migrating to `1.0.0-beta.0` found that an undisposed view kept its
+    collection and rows until `Realm.dispose`. `Model.restore` decodes a
+    temporary instance, which makes the model's views, and hands out no
+    reference to dispose them by, so each restore kept one instance. Classed
+    by ruling 67 as a bug: `Model.restore` is a documented call. The
+    collection holds a view's listener, so the realm's registration of the
+    view is a `WeakRef` to its stop. Collected entries are swept once every
+    `max(32, registrations kept)` view registrations, the count taken at the
+    previous sweep, and when the realm is disposed; `Realm.dispose` stops the
+    live ones, newest first. `Collection.onRowChange` listeners, autoruns,
+    and stages stay strongly held, because the realm is what a caller who
+    dropped the stop function still ends them by. Amends 63.
+    - Cost: on Hermes, each view registration retains 216 bytes with the
+      weak entry against 168 with a strong one, 48 bytes more, over ruling
+      71 test 6's "memory no worse". The owner accepted the 48 bytes for the
+      beta, to be fixed later. The figure was measured outside the repository;
+      no script here reproduces it.
+    - Known issue for `1.0.0-beta.1`, to be fixed later: on Hermes, against
+      main, view make is 9.1% slower, decode 7.4% slower, and dispose 8.3%
+      slower.
+    - `testRealm` holds views strongly, so it reports every view not
+      disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
+    - Alternative: `testRealm` reports only the views still reachable. The
+      report would change with when the garbage collector ran.
+    - Open for a future fix. A view made in a model constructor or
+      initializer over a service collection or another model's collection
+      stays registered until `View.dispose` or `Realm.dispose` if the
+      collection outlives the model. `Model.restore` leaves one registration
+      per such view created by its temporary decoded instances. The same
+      lifetime applies to discarded decoded instances, replaced box values,
+      and removed rows. Create these views outside the model or dispose them
+      explicitly when their owner ends. `testRealm` reports the temporary
+      view as still running.
+    - Private and published views produce identical restore writes.
+      Automatically disposing the private view on those writes would also
+      dispose the published one. Test 3 of ruling 71 requires the published
+      view to keep updating. A fix needs an explicit ownership API.
+    - Open conflict with ruling 71, test 3. The owner decided on 2026-12-21
+      that the known limitation above, the registrations left on an outliving
+      collection, is acceptable for the beta: "fine for beta if we record it
+      for future fix". That decision does not cover stale handles, which stay
+      open for the owner. A `size`, `totalSize`, `keys`, or `range` computed
+      value of an ordered view, and a `group` or `groups` computed value of a
+      grouped or totals view, obtained before `View.dispose`, does not throw
+      and does not follow later row writes. An ordered view's values read the
+      last confirmed order (ruling 75), or, after a disposal inside an update
+      or one at which a confirmed factory, comparator, or filter throws, the
+      order and filter of the last row write: a comparator or filter changed
+      since then, in that update or an earlier one, is not applied.
+      Calling or accessing one of them on the view after disposal throws
+      `sorus/view-disposed`. Beta.1 keeps this behavior.
 
 ## Build slices
 
