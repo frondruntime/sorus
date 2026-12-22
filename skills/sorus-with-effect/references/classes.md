@@ -115,16 +115,16 @@ const notice = Model.decode(
   the class body; a getter, or a method that takes `read`, is not cached.
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
-- An instance keeps its context service for life: `Model.restore` neither
-  compares nor writes a model's context field. Restored with another service
-  object, equal or not, the held model and each collection row restored in
-  place keep the first, and a row of a new key holds the second, so one
-  collection holds both.
+- An instance keeps its context service for life: `Model.restore` writes no
+  model's context field, and does not compare that of a model it restores in
+  place. Restored with another service object, equal or not, the held model
+  and each collection row restored in place keep the first, and a row of a
+  new key holds the second, so one collection holds both.
 - A context field that is compared is compared by its schema's equivalence,
   Effect's `Equal.equals`, not by reference: two separately allocated
   `{ code: "USD" }` services are equal, and two whose methods are separate
-  closures are not. A class that defines `[Equal.symbol]` decides by that
-  method for its own instances.
+  closures are not. A service or model class that defines `[Equal.symbol]`
+  decides the equality of its own instances by that method.
 - A box field keeps or replaces its model value by the class's equivalence. A
   model with a `$` field is replaced by the decoded one, which holds the new
   service, because each decode makes new boxes. A model without one is kept,
@@ -133,9 +133,10 @@ const notice = Model.decode(
   plain field holding one throws `sorus/restore-plain-field`, and a collection
   row that is no model is replaced; under an equal one, the restore succeeds
   and the held value stays.
-- `write.upsert`, `write.replaceAll`, and `Collection.reconcile` compare a
-  model row's context field: they take the given row when its service is
-  unequal, and keep the held one, with its service, when it is equal.
+- `write.upsert`, `write.replaceAll`, and a `Collection.reconcile` given no
+  `equals` compare a model row's context field beside its plain fields: an
+  unequal service takes the given row, and an equal one, with equal plain
+  fields, keeps the held row and its service.
 - Encoding gives the wire fields alone and reads each `$` field as `read`
   does, so in a computed value it tracks and the value recomputes on a field
   write.
