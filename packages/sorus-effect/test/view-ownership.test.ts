@@ -4,7 +4,7 @@ import { Collection, Model, Realm, View } from "../src/index.ts";
 
 class Catalog extends Context.Service<Catalog, Collection<number, number>>()("test/Catalog") {}
 
-function restore(publish: boolean) {
+function restore(publish: boolean, restores = 1) {
   using realm = Realm.make();
   const items = Collection.make(realm, { keyOf: (value: number) => value });
   let comparisons = 0;
@@ -30,7 +30,9 @@ function restore(publish: boolean) {
   Realm.update(realm, (_read, write) => write.upsert(items, 1));
   const held = Model.decode(realm, Item, context)({ value: 0 });
   shared.clear();
-  Model.restore(realm, Item, context)(held, { value: 1 });
+  for (let value = 1; value <= restores; value++) {
+    Model.restore(realm, Item, context)(held, { value });
+  }
   const before = comparisons;
   Realm.update(realm, (_read, write) => write.upsert(items, 2));
   const published = shared.get("order");
@@ -44,10 +46,14 @@ function restore(publish: boolean) {
   return { value, status, keys, count };
 }
 
-test("known limitation: a private temporary view stays registered after restore", () => {
-  // Both the held view and the temporary view compare the inserted row.
-  // An ownership API should let the temporary view stop, leaving one comparison.
-  expect(restore(false)).toEqual({ value: 1, status: undefined, keys: undefined, count: 2 });
+test("known limitation: each restore leaves a private temporary view registered", () => {
+  // Without a restore, only the held view compares the inserted row. Each
+  // temporary view compares it too. An ownership API should let those views
+  // stop, leaving one comparison after any number of restores.
+  for (const restores of [0, 1, 3]) {
+    const { value, count } = restore(false, restores);
+    expect({ restores, value, count }).toEqual({ restores, value: restores, count: restores + 1 });
+  }
 });
 
 test("the same restore keeps a view published through a closure", () => {
