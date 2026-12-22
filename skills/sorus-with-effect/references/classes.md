@@ -115,6 +115,17 @@ const notice = Model.decode(
   the class body; a getter, or a method that takes `read`, is not cached.
 - A context field's tag is a requirement of the decode: pass a `Context`
   holding it to `Model.decode`, or provide it in the Effect program.
+- An instance keeps its context service for life: `Model.restore` neither
+  compares nor writes a model's context field. Restored with another service,
+  the held model and each collection row restored in place keep the first,
+  and a row of a new key holds the second, so one collection holds both. A
+  model that is a box field's value is replaced by the decoded one, which
+  holds the second.
+- A context field inside a plain value is compared: under another service, a
+  plain field holding one throws `sorus/restore-plain-field`, and a
+  collection row that is no model is replaced. `write.upsert` and
+  `write.replaceAll` also compare a model row's context field, and take the
+  given row when its service differs.
 - Encoding gives the wire fields alone and reads each `$` field as `read`
   does, so in a computed value it tracks and the value recomputes on a field
   write.
