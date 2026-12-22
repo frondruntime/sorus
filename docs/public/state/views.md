@@ -42,7 +42,7 @@ unread messages, with arithmetic the caller gives.
 | `view.groups` | A computed value of the groups that hold a key. |
 | `View.totals($items, { project, arithmetic, name? })` | A view of a count and total per group: `project(row, key)` gives `{ group, value }`, or `undefined` to leave the row out. `arithmetic` is `{ zero, add, subtract, equals? }`. |
 | `view.group(group)` | A computed value of `{ count, total }` for the group. |
-| `View.dispose(view)` | Stops the view. A second call does nothing. Calling or accessing `size`, `totalSize`, `keys`, `range`, `group`, or `groups` on the view afterward throws `sorus/view-disposed`. A computed value obtained from one of them before disposal does not throw: it still reads the value it had at disposal, even after the collection changes. |
+| `View.dispose(view)` | Stops the view. A second call does nothing. Calling or accessing `size`, `totalSize`, `keys`, `range`, `group`, or `groups` on the view afterward throws `sorus/view-disposed`. A computed value obtained from one of them before disposal does not throw and does not follow later row writes: `size`, `totalSize`, `keys`, and `range` read the last confirmed order. |
 | `View.status(view)` | `"open"`, or `"disposed"` after `View.dispose` or `Realm.dispose`. |
 
 `name` names the view in errors and in `testRealm`, and its computed values

@@ -1732,9 +1732,9 @@ there too.
       for future fix". That decision does not cover stale handles, which stay
       open for the owner. A `size`, `totalSize`, `keys`, or `range` computed
       value of an ordered view, and a `group` or `groups` computed value of a
-      grouped or totals view, obtained before `View.dispose`, still reads the
-      value it had at disposal without throwing, even after the collection
-      changes. Ruling 75 keeps the confirmed order for a disposed view.
+      grouped or totals view, obtained before `View.dispose`, does not throw
+      and does not follow later row writes. An ordered view's values read the
+      last confirmed order (ruling 75).
       Calling or accessing one of them on the view after disposal throws
       `sorus/view-disposed`. Beta.1 keeps this behavior.
 

@@ -765,8 +765,8 @@ const ownView = (call: string, view: AnyView): View => {
  * decoded instances. A discarded decoded instance has the same lifetime.
  * After disposal, `size`, `totalSize`, `keys`, `range`, `group`, and `groups`
  * on the view throw `sorus/view-disposed`. A computed value obtained from one
- * of them before disposal does not throw: it still reads the value it had at
- * disposal, even after the collection changes.
+ * of them before disposal does not throw and does not follow later row writes:
+ * `size`, `totalSize`, `keys`, and `range` read the last confirmed order.
  */
 export const dispose = (view: AnyView): void => ownView("View.dispose", view).dispose();
 
