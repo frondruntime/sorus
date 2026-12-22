@@ -90,9 +90,9 @@ The rule for an agent writing code on this package, rule 13 of
     `FormInvalidError` after showing and focusing the issues, holds
     `$isSubmitting` until `run` ends, and refuses a second submit with
     `FormSubmittingError`. A server's refusal goes back through
-    `form.reject(issues)` inside `run`, which ends the submit `Invalid`;
-    read how the last submit ended from `form.$submitOutcome`, never from
-    a box of the application's.
+    `form.reject(issues)` inside `run`, which then succeeds: the submit
+    ends `Invalid`, or `Failure` if `run` fails with its own error. Read
+    it from `form.$submitOutcome`, never from a box of the application's.
   - A saved record's inputs go to `make`, from a static method when
     computed from the dependencies. Take a refetched record with
     `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
