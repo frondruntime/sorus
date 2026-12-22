@@ -1698,11 +1698,17 @@ there too.
     reference to dispose them by, so each restore kept one instance. Classed
     by ruling 67 as a bug: `Model.restore` is a documented call. The
     collection holds a view's listener, so the realm's registration of the
-    view is a `WeakRef` to its stop. Collected entries are swept when views
-    are registered and when the realm is disposed; `Realm.dispose` stops the
+    view is a `WeakRef` to its stop. Collected entries are swept once every
+    `max(32, registrations kept)` view registrations, the count taken at the
+    previous sweep, and when the realm is disposed; `Realm.dispose` stops the
     live ones, newest first. `Collection.onRowChange` listeners, autoruns,
     and stages stay strongly held, because the realm is what a caller who
     dropped the stop function still ends them by. Amends 63.
+    - Cost: on Hermes, each view registration retains 216 bytes with the
+      weak entry against 168 with a strong one, 48 bytes more, over ruling
+      71 test 6's "memory no worse". Accepted for beta.1, pending the owner's
+      word. The figure was measured outside the repository; no script here
+      reproduces it.
     - `testRealm` holds views strongly, so it reports every view not
       disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
     - Alternative: `testRealm` reports only the views still reachable. The
@@ -1720,10 +1726,17 @@ there too.
       Automatically disposing the private view on those writes would also
       dispose the published one. Test 3 of ruling 71 requires the published
       view to keep updating. A fix needs an explicit ownership API.
-    - Open conflict with ruling 71, test 3. A `keys` handle obtained before
-      disposal still returns the last confirmed order without throwing
-      (ruling 75), even after the collection changes. Accessing `view.keys`
-      after disposal throws `sorus/view-disposed`. Beta.1 keeps this behavior.
+    - Open conflict with ruling 71, test 3. The owner decided on 2026-12-21
+      that the known limitation above, the registrations left on an outliving
+      collection, is acceptable for the beta: "fine for beta if we record it
+      for future fix". That decision does not cover stale handles, which stay
+      open for the owner. A `size`, `totalSize`, `keys`, or `range` computed
+      value of an ordered view, and a `group` or `groups` computed value of a
+      grouped or totals view, obtained before `View.dispose`, still reads the
+      value it had at disposal without throwing, even after the collection
+      changes. Ruling 75 keeps the confirmed order for a disposed view.
+      Calling or accessing one of them on the view after disposal throws
+      `sorus/view-disposed`. Beta.1 keeps this behavior.
 
 ## Build slices
 

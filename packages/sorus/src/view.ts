@@ -763,8 +763,10 @@ const ownView = (call: string, view: AnyView): View => {
  * Create views over outliving collections outside restored models. Each
  * `Model.restore` leaves one registration per such view created by its temporary
  * decoded instances. A discarded decoded instance has the same lifetime.
- * A previously obtained ordered `keys` handle still reads the last confirmed
- * order after disposal. Accessing `view.keys` then throws `sorus/view-disposed`.
+ * After disposal, `size`, `totalSize`, `keys`, `range`, `group`, and `groups`
+ * on the view throw `sorus/view-disposed`. A computed value obtained from one
+ * of them before disposal does not throw: it still reads the value it had at
+ * disposal, even after the collection changes.
  */
 export const dispose = (view: AnyView): void => ownView("View.dispose", view).dispose();
 
