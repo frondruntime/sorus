@@ -237,6 +237,28 @@ describe("field", () => {
     expect(codes(peek(note.$issues))).toEqual(["required"]);
   });
 
+  test("a disabled field stays writable: change, the binding's onChange, clear, reset", () => {
+    class Locked extends Form.Class({
+      name: "locked",
+      fields: { code: Form.field(Schema.String, { initial: "a" }) },
+    }) {
+      readonly rules = Form.rules(this, { code: { $isDisabled: Box.make(this.realm, true) } });
+    }
+    const { code } = Locked.make(realm).fields;
+    const binding = Realm.untracked(realm, (read) => Form.bind(read, code));
+    expect(binding.disabled).toBe(true);
+    code.change("b");
+    expect(peek(code.$value)).toBe("b");
+    binding.onChange("c");
+    expect(peek(code.$value)).toBe("c");
+    code.clear();
+    expect(peek(code.$value)).toBe("a");
+    code.change("d");
+    code.reset();
+    expect(peek(code.$value)).toBe("a");
+    expect(peek(code.$isDisabled)).toBe(true);
+  });
+
   test("reject holds until the next change; clearIssues drops it", () => {
     class SignUp extends Form.Class({
       name: "sign-up",
