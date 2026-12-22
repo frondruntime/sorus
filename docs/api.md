@@ -1680,7 +1680,7 @@ there too.
     one `linked-versions` group with `prerelease` versioning of type `beta`,
     so a fix to any package moves all six to `1.0.0-beta.1`. The first beta
     is pinned in the public repository by a per-package `release-as`, which
-    the next export drops. A prerelease publishes under `next`, so `latest`
+    now names `1.0.0-beta.1`. A prerelease publishes under `next`, so `latest`
     keeps 0.4.1 until 1.0.0. Amends 86: the forms keep their own entry in
     `scripts/release/packages.ts` and name the core by a caret range, which
     the shared version satisfies.
