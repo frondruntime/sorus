@@ -564,4 +564,99 @@ describe("a Model.context field under another service", () => {
     const rows = Realm.untracked(realm, (read) => read.snapshot(ledger.$rows));
     expect(rows[0]?.money).toBe(Context.get(usd, Money));
   });
+
+  // A second service equal to `usd` and allocated apart from it.
+  const usdAgain = Context.make(Money, { code: "USD" });
+
+  test("Model.restore keeps a box's model without a $ field under an equal service", () => {
+    class Shelf extends Model.Schema<Shelf>("Shelf")({ $line: Model.boxField(Line) }) {}
+    using realm = testRealm();
+    const shelf = Model.decode(realm, Shelf, usd)({ line: { id: 1 } });
+    const line = () => Realm.untracked(realm, (read) => read(shelf.$line));
+    const first = line();
+    Model.restore(realm, Shelf, usdAgain)(shelf, { line: { id: 1 } });
+    expect(line()).toBe(first);
+    Model.restore(realm, Shelf, eur)(shelf, { line: { id: 1 } });
+    expect(line()).not.toBe(first);
+    expect(line().money.code).toBe("EUR");
+  });
+
+  test("Model.restore replaces a box's model with a $ field under the same service", () => {
+    class Tally extends Model.Schema<Tally>("Tally")({
+      money: Model.context(Money),
+      $count: Model.boxField(Schema.Number),
+    }) {}
+    class Shelf extends Model.Schema<Shelf>("Shelf")({ $tally: Model.boxField(Tally) }) {}
+    using realm = testRealm();
+    const shelf = Model.decode(realm, Shelf, usd)({ tally: { count: 1 } });
+    const tally = () => Realm.untracked(realm, (read) => read(shelf.$tally));
+    const first = tally();
+    Model.restore(realm, Shelf, usd)(shelf, { tally: { count: 1 } });
+    expect(tally()).not.toBe(first);
+  });
+
+  test("a plain value's context field is equal under an equal service", () => {
+    const Priced = Schema.Struct({ id: Schema.Number, money: Model.context(Money) });
+    class Ledger extends Model.Schema<Ledger>("Ledger")({
+      price: Priced,
+      $rows: Model.collectionField(Priced, { keyOf: (row) => row.id }),
+    }) {}
+    using realm = testRealm();
+    const data = { price: { id: 0 }, rows: [{ id: 1 }] };
+    const ledger = Model.decode(realm, Ledger, usd)(data);
+    const row = () => Realm.untracked(realm, (read) => read.row(ledger.$rows, 1));
+    const first = row();
+    const { price } = ledger;
+    Model.restore(realm, Ledger, usdAgain)(ledger, data);
+    expect(row()).toBe(first);
+    expect(ledger.price).toBe(price);
+    expect(ledger.price.money).toBe(Context.get(usd, Money));
+    expect(codeOf(() => Model.restore(realm, Ledger, eur)(ledger, data))).toBe(
+      "sorus/restore-plain-field",
+    );
+
+    class Lines extends Model.Schema<Lines>("Lines")({
+      $rows: Model.collectionField(Priced, { keyOf: (row) => row.id }),
+    }) {}
+    const lines = Model.decode(realm, Lines, usd)({ rows: [{ id: 1 }] });
+    const line = () => Realm.untracked(realm, (read) => read.row(lines.$rows, 1));
+    const held = line();
+    Model.restore(realm, Lines, eur)(lines, { rows: [{ id: 1 }] });
+    expect(line()).not.toBe(held);
+    expect(line()?.money.code).toBe("EUR");
+  });
+
+  test("upsert, replaceAll, and reconcile keep a model row under an equal service", () => {
+    using realm = testRealm();
+    const rows = Model.decode(realm, Book, usd)({ lines: [] }).$lines;
+    const line = (context: typeof usd) => Model.decode(realm, Line, context)({ id: 1 });
+    const row = () => Realm.untracked(realm, (read) => read.row(rows, 1));
+    const first = line(usd);
+    Realm.update(realm, (_read, write) => write.upsert(rows, first));
+    Realm.update(realm, (_read, write) => write.upsert(rows, line(usdAgain)));
+    expect(row()).toBe(first);
+    Realm.update(realm, (_read, write) => write.replaceAll(rows, [line(usdAgain)]));
+    expect(row()).toBe(first);
+    const keyOf = (item: Line) => item.id;
+    const reconciled = (next: Line) => Collection.reconcile([first], [next], { keyOf })[0];
+    expect(reconciled(line(usdAgain))).toBe(first);
+    const other = line(eur);
+    expect(reconciled(other)).toBe(other);
+  });
+
+  test("services whose methods are separate closures are unequal", () => {
+    class Format extends Context.Service<Format, { readonly print: () => string }>()("Format") {}
+    class Label extends Model.Schema<Label>("Label")({
+      id: Schema.Number,
+      format: Model.context(Format),
+    }) {}
+    using realm = testRealm();
+    const label = () => {
+      const context = Context.make(Format, { print: () => "label" });
+      return Model.decode(realm, Label, context)({ id: 1 });
+    };
+    const first = label();
+    const next = label();
+    expect(Collection.reconcile([first], [next], { keyOf: (item) => item.id })[0]).toBe(next);
+  });
 });
