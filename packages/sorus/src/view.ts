@@ -766,7 +766,10 @@ const ownView = (call: string, view: AnyView): View => {
  * After disposal, `size`, `totalSize`, `keys`, `range`, `group`, and `groups`
  * on the view throw `sorus/view-disposed`. A computed value obtained from one
  * of them before disposal does not throw and does not follow later row writes:
- * `size`, `totalSize`, `keys`, and `range` read the last confirmed order.
+ * `size`, `totalSize`, `keys`, and `range` read the last confirmed order, or,
+ * after a disposal inside an update, the order and filter of the last row write:
+ * a comparator or filter changed since then, in that update or an earlier one,
+ * is not applied.
  */
 export const dispose = (view: AnyView): void => ownView("View.dispose", view).dispose();
 

@@ -108,7 +108,7 @@ const $unreadInSupport = $unread.group("support");
 | `view.groups` | A computed value of the groups that hold a key. |
 | `View.totals($items, { project, arithmetic, name? })` | A view of a count and total per group: `project(row, key)` gives `{ group, value }`, or `undefined` to leave the row out. `arithmetic` is `{ zero, add, subtract, equals? }`. |
 | `view.group(group)` | A computed value of `{ count, total }` for the group. |
-| `View.dispose(view)` | Stops the view. A second call does nothing. Calling or accessing `size`, `totalSize`, `keys`, `range`, `group`, or `groups` on the view afterward throws `sorus/view-disposed`. A computed value obtained from one of them before disposal does not throw and does not follow later row writes: `size`, `totalSize`, `keys`, and `range` read the last confirmed order. |
+| `View.dispose(view)` | Stops the view. A second call does nothing. Calling or accessing `size`, `totalSize`, `keys`, `range`, `group`, or `groups` on the view afterward throws `sorus/view-disposed`. A computed value obtained from one of them before disposal does not throw and does not follow later row writes: `size`, `totalSize`, `keys`, and `range` read the last confirmed order, or, after a disposal inside an update, the order and filter of the last row write: a comparator or filter changed since then, in that update or an earlier one, is not applied. |
 | `View.status(view)` | `"open"`, or `"disposed"` after `View.dispose` or `Realm.dispose`. |
 
 `name` names the view in errors and in `testRealm`, and its computed values
