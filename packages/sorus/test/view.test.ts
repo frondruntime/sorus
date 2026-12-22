@@ -400,6 +400,60 @@ describe("View.ordered", () => {
     Realm.update(realm, (_read, write) => write.upsert($orders, order("a", "x", 1)));
   });
 
+  test("a computed value taken before View.dispose still reads the value at disposal", () => {
+    using realm = testRealm();
+    const $orders = orders(realm);
+    Realm.update(realm, (_, write) => write.upsert($orders, order("a", "ann", 1)));
+    const ordered = View.ordered($orders, { compare: byAmount });
+    const grouped = View.grouped($orders, { groupOf: (row) => row.customer });
+    const totals = View.totals($orders, {
+      project: (row) => ({ group: row.customer, value: row.amount }),
+      arithmetic: integers,
+    });
+    const taken = {
+      size: ordered.size,
+      totalSize: ordered.totalSize,
+      keys: ordered.keys,
+      range: ordered.range(0, 10),
+      group: grouped.group("ann"),
+      groups: grouped.groups,
+      total: totals.group("ann"),
+      totalGroups: totals.groups,
+    };
+    View.dispose(ordered);
+    View.dispose(grouped);
+    View.dispose(totals);
+    // A row in "ann" and one in a new group: a live view would change every value.
+    Realm.update(realm, (_, write) => {
+      write.upsert($orders, order("b", "ann", 5));
+      write.upsert($orders, order("c", "bob", 2));
+    });
+    expect(
+      Realm.untracked(realm, (read) => ({
+        size: read(taken.size),
+        totalSize: read(taken.totalSize),
+        keys: read(taken.keys),
+        range: read(taken.range),
+        group: read(taken.group),
+        groups: read(taken.groups),
+        total: read(taken.total),
+        totalGroups: read(taken.totalGroups),
+      })),
+    ).toEqual({
+      size: 1,
+      totalSize: 1,
+      keys: ["a"],
+      range: ["a"],
+      group: ["a"],
+      groups: ["ann"],
+      total: { count: 1, total: 1 },
+      totalGroups: ["ann"],
+    });
+    expect(usageCode(() => ordered.range(0, 10))).toBe("sorus/view-disposed");
+    expect(usageCode(() => grouped.group("ann"))).toBe("sorus/view-disposed");
+    expect(usageCode(() => totals.groups)).toBe("sorus/view-disposed");
+  });
+
   test("Realm.dispose ends it, and testRealm reports one left running", () => {
     const realm = Realm.make();
     const view = View.ordered(orders(realm), { compare: byAmount });
