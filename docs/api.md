@@ -1706,9 +1706,12 @@ there too.
     dropped the stop function still ends them by. Amends 63.
     - Cost: on Hermes, each view registration retains 216 bytes with the
       weak entry against 168 with a strong one, 48 bytes more, over ruling
-      71 test 6's "memory no worse". Accepted for beta.1, pending the owner's
-      word. The figure was measured outside the repository; no script here
-      reproduces it.
+      71 test 6's "memory no worse". The owner accepted the 48 bytes for the
+      beta, to be fixed later. The figure was measured outside the repository;
+      no script here reproduces it.
+    - Known issue for `1.0.0-beta.1`, to be fixed later: on Hermes, against
+      main, view make is 9.1% slower, decode 7.4% slower, and dispose 8.3%
+      slower.
     - `testRealm` holds views strongly, so it reports every view not
       disposed, as 63 and `docs/public/guides/testing.md` say (test 1).
     - Alternative: `testRealm` reports only the views still reachable. The
