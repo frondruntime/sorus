@@ -31,10 +31,10 @@ This package is plain Sorus and imports nothing from Effect. Sorus is before
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus` |
-| npm | `npm install @frondruntime/sorus` |
-| pnpm | `pnpm add @frondruntime/sorus` |
-| Yarn | `yarn add @frondruntime/sorus` |
+| Bun | `bun add @frondruntime/sorus@next` |
+| npm | `npm install @frondruntime/sorus@next` |
+| pnpm | `pnpm add @frondruntime/sorus@next` |
+| Yarn | `yarn add @frondruntime/sorus@next` |
 
 ```ts
 import { Box, Computed, Realm, Source } from "@frondruntime/sorus";

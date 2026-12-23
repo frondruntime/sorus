@@ -127,10 +127,10 @@ below saves it to `dependencies` with no flag.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus` |
-| npm | `npm install @frondruntime/sorus` |
-| pnpm | `pnpm add @frondruntime/sorus` |
-| Yarn | `yarn add @frondruntime/sorus` |
+| Bun | `bun add @frondruntime/sorus@next` |
+| npm | `npm install @frondruntime/sorus@next` |
+| pnpm | `pnpm add @frondruntime/sorus@next` |
+| Yarn | `yarn add @frondruntime/sorus@next` |
 
 With React, where `sorus` and React 19 or later are peer dependencies:
 

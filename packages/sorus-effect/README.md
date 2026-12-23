@@ -37,10 +37,10 @@ change the API. It was called Pinna through 0.2.1.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| pnpm | `pnpm add @frondruntime/sorus @frondruntime/sorus-effect effect` |
-| Yarn | `yarn add @frondruntime/sorus @frondruntime/sorus-effect effect` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| pnpm | `pnpm add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
+| Yarn | `yarn add @frondruntime/sorus@next @frondruntime/sorus-effect@next effect` |
 
 ```ts
 import { Schema } from "effect";
