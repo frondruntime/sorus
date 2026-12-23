@@ -1786,7 +1786,14 @@ there too.
       a reply no runner was asked for. Test 3. `make` takes any state, a
       waiting one included, so a saved session resumes.
     - **Work is a command, run after the update lands.** A handler is pure
-      and returns an outcome. A move's commands are held with the update
+      and returns an outcome. Purity is a documented rule, not a run-time
+      check: only a send from a handler throws (`send-in-send`). Refusing
+      box writes and stage calls while a handler runs would need a new
+      place in `sorus-core`'s place word, and `transition` runs handlers
+      outside any realm, where nothing could refuse them; the owner chose
+      the docs and the skills over that core change. Data that must match
+      the state is a field of the state, since a move cannot land together
+      with a write staged elsewhere. A move's commands are held with the update
       and handed to the one attached runner by a `Realm.onUpdate` listener
       once it lands, in order, outside the update; a rolled-back update
       hands over nothing. The machine holds no asynchronous status of its

@@ -79,9 +79,18 @@ realm, for tests and tools.
   `Machine.definition` (`sorus-machine/table`) and the handlers at
   `Machine(...)` (`sorus-machine/behavior`), so a table JavaScript built
   fails where it is declared, not on the first send.
-- A handler is pure: it returns an outcome and does no work. It does not
-  send (`sorus-machine/send-in-send`); work goes in a command, which the
-  runner does after the update lands.
+- A handler is pure: it returns an outcome and does nothing else. It
+  writes no box, opens, updates, or applies no stage, and does no outside
+  work; work goes in a command, which the runner does after the update
+  lands. Only a send from a handler is refused at run time
+  (`sorus-machine/send-in-send`); the rest is the author's to keep,
+  because `SignIn.transition` and every send run the same handler, and a
+  write there lands wherever it runs. Data that must match the state is
+  a field of the state: a move and a write staged elsewhere cannot land
+  together, since a send inside a stage recipe throws.
+
+<!-- region machines.ts#pure -->
+
 - `send` opens an update, or joins the one it is called in. A throw rolls
   the whole update back, the machine's move and its commands with it. A
   rejected event does not throw: it lands, with

@@ -56,20 +56,20 @@ mind while writing code.
 
 14. **State that moves through named steps is a machine, from
     `@frondruntime/sorus-machine`: `class X extends Machine(definition,
-    behavior) {}`, made by `X.make(realm, initial)`.** The package carries
-    Sorus's version and is built on Effect. A
-    machine is plain state: `$state` and `$last` are computed values read
-    with `read`, and only `send` moves it.
+    behavior) {}`, made by `X.make(realm, initial)`.** It is built on
+    Effect. A machine is plain state: `$state` and `$last` are computed
+    values read with `read`, and only `send` moves it.
     - Declare `Machine.spec({ states, events, commands, reject, ignore })`
       with Effect field schemas, then `Machine.definition(spec, table)` with
       a cell for every state and event: `Machine.ignore(reason)`,
       `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
-      commands, ignoreCommands })`. An impossible pair is
-      `ignore` with a reason, never left out or a do-nothing handler.
+      commands, ignoreCommands })`. An impossible pair is `ignore` with a
+      reason, never left out or a do-nothing handler.
     - `behavior` holds a handler for every handle cell and no other. A
       handler is pure: it returns `kit.to(state, ...commands)`,
-      `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, and never
-      sends, writes, fetches, or reads the clock.
+      `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
+      sends, writes, stages, fetches, or reads the clock (only a send
+      throws), and puts data that must match the state in the state.
     - Work a move needs is a command, done by the one runner
       `Machine.attach(machine, run)` attaches, or
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the

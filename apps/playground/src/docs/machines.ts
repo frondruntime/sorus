@@ -1,6 +1,6 @@
 // The site's docs print the regions of this file (docs/public/machines/machines.md),
 // so `bun run typecheck` compiles what the page shows.
-import { Computed, Realm } from "@frondruntime/sorus";
+import { Box, Computed, Realm } from "@frondruntime/sorus";
 import { Machine } from "@frondruntime/sorus-machine";
 import { Effect, Schema } from "effect";
 
@@ -82,6 +82,40 @@ export class SignIn extends Machine(definition, {
   // A class may add members; they read the machine like any value.
   readonly $isBusy = Computed.make(this.realm, (read) => read(this.$state)._tag === "Submitting");
 }
+// #endregion
+
+// #region pure
+// Wrong: the handler writes a box. Nothing refuses it at run time.
+// SignIn.transition runs the same handler for a test, so the write lands
+// there too, and the reason the state is Collecting lives outside it.
+export const $error = Box.make(realm, "");
+
+export class Impure extends Machine(definition, {
+  Collecting: {
+    Submit: (_state, event, kit) =>
+      kit.to(
+        { _tag: "Submitting", attempt: event.attempt },
+        {
+          _tag: "SendPassword",
+          attempt: event.attempt,
+          email: event.email,
+          password: event.password,
+        },
+      ),
+  },
+  Submitting: {
+    Accepted: (_state, event, kit) => kit.to({ _tag: "SignedIn", user: event.user }),
+    Failed: (_state, event, kit) => {
+      Realm.update(realm, (_read, write) => write($error, event.error));
+      return kit.to({ _tag: "Collecting" });
+    },
+    SignOut: (_state, _event, kit) => kit.to({ _tag: "Collecting" }),
+  },
+  SignedIn: { SignOut: (_state, _event, kit) => kit.to({ _tag: "Collecting" }) },
+}) {}
+
+// Right: the error is a field of the state the handler returns, as in
+// SignIn: Failed returns kit.to({ _tag: "Collecting", error: event.error }).
 // #endregion
 
 // #region make
