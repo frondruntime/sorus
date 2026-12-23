@@ -3,7 +3,7 @@
   "url": "https://context7.com/frondruntime/sorus",
   "public_key": "pk_YnJUgMU7CjMfMiBrsBcgZ",
   "projectTitle": "Sorus",
-  "description": "Glitch-free reactive state for TypeScript apps: boxes, computed values, collections, stages and React hooks, with opt-in Effect Schema models and forms.",
+  "description": "Glitch-free reactive state for TypeScript apps: boxes, computed values, collections, stages and React hooks, with opt-in Effect Schema models, forms, and closed state machines.",
   "folders": ["skills", "packages"],
   "excludeFolders": ["sorus-bench", "test", "src", "unpublished"],
   "excludeFiles": ["CHANGELOG.md", "changelog.md", "AGENTS.md", "CLAUDE.md", "LICENSE.md"],

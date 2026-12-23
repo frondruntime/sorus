@@ -43,6 +43,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
 | `Form`, from `@frondruntime/sorus-form` (rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
+| `Machine`, from `@frondruntime/sorus-machine` (rule 14; needs Effect) | `Machine(definition, behavior)`, `Machine.spec`, `Machine.definition`, `Machine.handle`, `Machine.ignore`, `Machine.reject`, `Machine.attach`, `Machine.attached`, `Machine.attachScoped` | | `machines/machines` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
@@ -70,6 +71,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | Load a request's answer, or a feed while it is observed | `Computed.fromPromise`, `Source.onObserved`, `Program.fromStream` | `sorus-stages-and-live-data` |
 | Save, restore, undo, or log every write | `read.snapshot`, `write.restore`, `Realm.onUpdate`, `write.revert` | `sorus-saving-and-history` |
 | Build a form: fields, validation, errors, submit | `Form.Class`, `Form.rules`, `useField`, `useSubmit` | `sorus-forms` |
+| Move state through named steps, and run the work a step asks for | `Machine.spec`, `Machine.definition`, `send`, `Machine.attach` | `sorus-machines` |
 | Test code on Sorus, or trace an error | `testRealm`, `record`, `isSorusError` | `sorus-testing-and-errors` |
 | Move code from MobX | the table under "MobX habits that do not carry over" | `sorus-from-mobx` |
 
@@ -347,6 +349,36 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       a last-submit status in `useState`, and never dispose a form
       `useForm` made.
       (<https://sorus.frondruntime.dev/docs/forms/forms>)
+14. **State that moves through named steps is a machine, from
+    `@frondruntime/sorus-machine`: `class X extends Machine(definition,
+    behavior) {}`, made by `X.make(realm, initial)`.** It is built on
+    Effect. A machine is plain state: `$state` and `$last` are computed
+    values read with `read`, and only `send` moves it.
+    - Declare `Machine.spec({ states, events, commands, reject, ignore })`
+      with Effect field schemas, then `Machine.definition(spec, table)` with
+      a cell for every state and event: `Machine.ignore(reason)`,
+      `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
+      commands, ignoreCommands })`. An impossible pair is `ignore` with a
+      reason, never left out or a do-nothing handler.
+    - `behavior` holds a handler for every handle cell and no other. A
+      handler is pure: it returns `kit.to(state, ...commands)`,
+      `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
+      sends, writes, stages, fetches, or reads the clock (only a send
+      throws), and puts data that must match the state in the state.
+    - Work a move needs is a command, done by the one runner
+      `Machine.attach(machine, run)` attaches, or
+      `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
+      runner replies with `send`, and `onCrash` names the event a crashed
+      command sends. Attach it outside any update, before the first send that asks for a
+      command. A send in a stage recipe throws; one beside an open stage
+      outlives its drop. A reply carries its attempt, which the waiting
+      state also holds, and the handler skips a stale one with `kit.ignore`.
+    - Never write the machine's box, keep its state in a second box, or
+      track "loading" beside it: the waiting state is the loading flag. A
+      refusal reads from `$last`, not from a throw.
+    - Save `machine.peek()` and pass it to `make` to restore;
+      `read.snapshot` refuses a machine.
+      (<https://sorus.frondruntime.dev/docs/machines/machines>)
 
 ## In a component
 

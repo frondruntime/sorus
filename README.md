@@ -118,6 +118,7 @@ Effect, `Stage.scoped` does both.
 | `@frondruntime/sorus-core` | The graph the other packages build on, with no runtime dependencies. For code that builds on the graph itself. |
 | `@frondruntime/sorus-form` | Forms whose Effect schemas are their validation: fields, groups, and lists stated in one class body, issues as codes, and a submit that holds the form. `effect` is a peer dependency. |
 | `@frondruntime/sorus-form-react` | `useForm`, `useField`, `usePartState`, `useSubmit`, `FormProvider`, and `useFormContext` for forms in React. |
+| `@frondruntime/sorus-machine` | Closed state machines: states, events, and commands as Effect schemas, a cell for every state and event, pure handlers, and a runner that does a move's work after it lands. `effect` is a peer dependency. |
 
 ## Install
 
@@ -157,6 +158,13 @@ Forms, with Effect and React:
 | Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
 | npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-react@next @frondruntime/sorus-form@next @frondruntime/sorus-form-react@next effect` |
 
+Machines, with Effect:
+
+| Package manager | Command |
+| --- | --- |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-machine@next effect` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-machine@next effect` |
+
 The beta installs from the `next` dist-tag; without `@next`, a package
 manager installs 0.4.1, the last release before it.
 
@@ -169,7 +177,7 @@ npx skills add frondruntime/sorus
 
 ## When to pick it
 
-Sorus fits state an application models and derives: domain models, forms,
+Sorus fits state an application models and derives: domain models, forms, flows that move through named steps,
 lists loaded from a server, prices streamed into rows, sorted and totaled
 views over them, and the charts drawn from them. `apps/desk`, a trading desk
 on Sorus, streams quotes into a blotter seeded with 1,000 trades, and
@@ -238,6 +246,7 @@ each figure; the React Native figures predate the 0.2 core.
 | `packages/sorus-effect` | Sorus on Effect Schema: `Box.schema`, `Model.Schema`, `Model.decode`, and the Effect programs. |
 | `packages/sorus-react` | The hooks and `RealmProvider`. |
 | `packages/sorus-form`, `packages/sorus-form-react` | Forms on Effect Schema and their React hooks. |
+| `packages/sorus-machine` | Closed state machines on Effect Schema. |
 | `packages/sorus-bench` | Speed and conformance against alien-signals, MobX, and Legend State on Node and Hermes. Private. |
 | `apps/playground` | The demo app, and in `src/docs` the samples the site prints. |
 | `apps/site` | The documentation site, built from `docs/public`. |
@@ -293,7 +302,7 @@ release-please and publishes nothing.
 
 Sorus is at `1.0.0-beta`: the feature set is the one meant for 1.0, and a
 beta may still change the API, each change listed in its package's changelog.
-Every published package, the forms included, carries one version and
+Every published package, the forms and machines included, carries one version and
 publishes under the `next` dist-tag until 1.0.0.
 One application builds on it so far. Its performance budget, the public layer
 within 2× of alien-signals' time on Hermes and the graph core within 1.6×,

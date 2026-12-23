@@ -132,6 +132,15 @@
       ]
     },
     {
+      "label": "Machines",
+      "items": [
+        {
+          "label": "Machines",
+          "slug": "machines/machines"
+        }
+      ]
+    },
+    {
       "label": "When things go wrong",
       "items": [
         {

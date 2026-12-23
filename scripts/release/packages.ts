@@ -29,10 +29,11 @@ export interface ReleasePackage {
   readonly publishes: boolean;
   /**
    * The version line: `sorus` for the core four, `sorus-form` for the forms
-   * and their React hooks. release-please links the versions of a line
+   * and their React hooks, `sorus-machine` for the state machines.
+   * release-please links the versions of every line
    * (`release-please-config.json`, `linked-versions`).
    */
-  readonly line: "sorus" | "sorus-form";
+  readonly line: "sorus" | "sorus-form" | "sorus-machine";
 }
 
 export const scope = "@frondruntime/";
@@ -90,6 +91,8 @@ export const releasePackages: ReadonlyArray<ReleasePackage> = [
   // A line of their own that release-please keeps at the core's version (ruling 90).
   releasePackage("sorus-form", "sorus-form", true, ["index", "internal/index"]),
   releasePackage("sorus-form-react", "sorus-form", true, ["index"]),
+  // A line of its own that release-please keeps at the core's version (rulings 90 and 92).
+  releasePackage("sorus-machine", "sorus-machine", true, ["index"]),
 ];
 
 export const packageKeys = releasePackages.map((published) => published.key);

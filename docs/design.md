@@ -1927,6 +1927,81 @@ so a second click starts nothing without 15 lines in every view. Before
 2026-12-02 the kit held no submitting state at all, and fifteen form
 patterns built on it each rebuilt the same guard.
 
+## Machines
+
+A machine is one box behind two computed values, so its state is read
+like any other state and only `send` moves it (ruling 92). The code is
+`packages/sorus-machine`: `spec.ts` `Machine.spec`, the decoders it builds
+and the frozen values it returns, `definition.ts` the cells and
+`Machine.definition`'s table check, `machine.ts` the class, `send`, the
+box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
+`module.ts` the `Machine` module.
+
+- **What is stored.** The box holds a frozen `{ state, outbox, last }`:
+  the state, the ids of the commands not yet delivered, and the last
+  answer. `$state` and `$last` are computed values over it, so a component
+  or a watch reads a move the way it reads any write. `peek()` returns the
+  state alone, which is what `make` takes back.
+- **The box's check.** The box is made with a check that passes only a
+  write `send` makes (a flag set around its one `write`), and otherwise a
+  value the machine held, the same object, whose move asked for no
+  command (`waits`, stored with the value) and whose commands all belong
+  to landed updates. While a stage is open in the realm it refuses every
+  write.
+  The check runs on every write, so a history write (`write.revert`,
+  `write.replay`) is checked one record at a time, and a refused one
+  throws a `ValueRejectedError` whose cause carries
+  `sorus-machine/history-write`. The values the machine held are kept in a
+  `WeakSet`, so a value no record refers to anymore is collected.
+- **A send.** `send` decodes the event, finds the cell for the current
+  state and the event, and runs the handler with a kit typed by the cell.
+  The kit returns tagged outcomes; the send checks each against the cell's
+  `to`, `ignore`, `reject`, and `commands`, decodes the new state and the
+  commands, and writes the next value inside `Realm.update`, joining an
+  update already open. A module counter, raised while any handler runs,
+  refuses a send to any machine from inside a handler; the kit freezes
+  each outcome and records it in a `WeakSet`, and the send refuses an
+  outcome not recorded there; the realm's staged place refuses a
+  send from inside a stage recipe.
+- **Commands.** A move's commands get ids, kept in a map on the machine
+  and appended to the box's `outbox`. The attached runner's
+  `Realm.onUpdate` listener reads the `outbox` the update landed with and
+  calls the runner once per pending id, in order, outside the update; a
+  throw goes to `onError` and the next command runs. Before each call the
+  listener checks that the box still holds the id, since an earlier
+  listener may have undone the update. Each entry is marked landed when
+  the listener sees its update land; one never marked came from an update
+  that rolled back, and the box refuses a write that would bring it back.
+  It is forgotten at the next delivery or attach outside an update: a
+  rollback writes no record, so nothing reports it sooner, and pruning
+  inside an update could drop a command that update keeps. `attach`
+  refuses to run inside an update or a stage for the same reason.
+  With no runner attached, delivery stops and the ids stay pending; the
+  next `attach` delivers them, in order, so a detach in the middle of a
+  delivery loses nothing. `Realm.dispose` clears the map. A throwing
+  runner is reported and the state stays where the move left it: the
+  runner, or `attachScoped`'s `onCrash`, sends the failure event.
+  The runner registers with the realm as `Machine.attach`, so
+  `Realm.dispose` detaches it and `testRealm` reports one left attached.
+- **The Effect form.** `Machine.attachScoped` attaches a runner that forks
+  each command's Effect into a `FiberSet` of the caller's scope. A failure
+  or defect calls the required `onCrash`, and its event is sent, so a crash
+  answers the waiting state; a throw there goes to `onError`. Closing the
+  scope detaches the runner, then interrupts the fibers still running; an
+  interrupted command sends nothing.
+- **Cost.** One box and two computed values per machine; one decode of the
+  event, the state, and each command per send; one `Realm.onUpdate`
+  listener while a runner is attached. The core is unchanged, so a realm
+  with no machine pays nothing and no hot path moved.
+
+The decision: a machine is Sorus state with one writer, not a new kind of
+value in the core. A table checked at declaration, a kit typed by the
+cell, and decoding at every boundary make an undeclared state or move
+unrepresentable in typed code and a throw in untyped code. The work a move
+asks for runs after the update lands, so replaying history never repeats
+it, and a waiting state is never written back, because no runner would
+answer it.
+
 ## Change stream
 
 **Every landed outermost update can be read as data, one record of its net
@@ -2081,6 +2156,8 @@ own `description` states.
 | `sorus-with-effect` | rule 4, the Effect bullets of rules 6, 7, 8, 12, and rule 9 | `effect/boxes`, `effect/classes`, `effect/collections`, `effect/equality`, `effect/programs` (two parts), `guides/live-data` ("With Effect") |
 | `sorus-stages-and-live-data` | rules 7, 8, 9 | `state/stages`, `state/lifecycles`, `guides/live-data`, `guides/async-state` |
 | `sorus-saving-and-history` | rules 11, 12 | `state/snapshots`, `guides/saving`, `state/changes` |
+| `sorus-forms` | rule 13 | `forms/forms` |
+| `sorus-machines` | rule 14 | `machines/machines` |
 | `sorus-testing-and-errors` | "In a test", "When it throws" | `guides/testing`, `effect/programs` ("Testing"), `reference/errors`, `guides/errors` |
 | `sorus-from-mobx` | "MobX habits that do not carry over" | `start/mobx` |
 

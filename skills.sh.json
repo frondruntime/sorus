@@ -28,6 +28,11 @@
       "skills": ["sorus-forms"]
     },
     {
+      "title": "Machines",
+      "description": "State that moves through named steps, with @frondruntime/sorus-machine (beta).",
+      "skills": ["sorus-machines"]
+    },
+    {
       "title": "Testing",
       "description": "Tests of code on Sorus, and tracing its errors.",
       "skills": ["sorus-testing-and-errors"]
