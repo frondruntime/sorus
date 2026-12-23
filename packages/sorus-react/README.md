@@ -31,10 +31,10 @@ beta may change the API. It was called Pinna through 0.2.1.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus @frondruntime/sorus-react` |
-| npm | `npm install @frondruntime/sorus @frondruntime/sorus-react` |
-| pnpm | `pnpm add @frondruntime/sorus @frondruntime/sorus-react` |
-| Yarn | `yarn add @frondruntime/sorus @frondruntime/sorus-react` |
+| Bun | `bun add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| npm | `npm install @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| pnpm | `pnpm add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
+| Yarn | `yarn add @frondruntime/sorus@next @frondruntime/sorus-react@next` |
 
 ```tsx
 import { Box, Computed, Realm } from "@frondruntime/sorus";

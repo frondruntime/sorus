@@ -31,10 +31,10 @@ change the API. It was called Pinna through 0.2.1.
 
 | Package manager | Command |
 | --- | --- |
-| Bun | `bun add @frondruntime/sorus-core` |
-| npm | `npm install @frondruntime/sorus-core` |
-| pnpm | `pnpm add @frondruntime/sorus-core` |
-| Yarn | `yarn add @frondruntime/sorus-core` |
+| Bun | `bun add @frondruntime/sorus-core@next` |
+| npm | `npm install @frondruntime/sorus-core@next` |
+| pnpm | `pnpm add @frondruntime/sorus-core@next` |
+| Yarn | `yarn add @frondruntime/sorus-core@next` |
 
 ```ts
 import { Graph, readCell, readDerived, writeCell } from "@frondruntime/sorus-core";
