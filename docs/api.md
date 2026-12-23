@@ -1776,18 +1776,34 @@ there too.
       the send, never later: `sorus-machine/table`, `sorus-machine/behavior`,
       `sorus-machine/undeclared-outcome`, `sorus-machine/handler-result`.
       Every state, event, and command is decoded against its schema with
-      excess properties refused, and the decoded value is frozen deeply.
-      Test 3: a value the schema does not accept never lands silently.
+      excess properties refused, and the decoded value is frozen deeply:
+      arrays, plain objects, and symbol-keyed fields, not class instances
+      such as a `Date`, which are kept as decoded. Test 3: a value the
+      schema does not accept never lands silently. A handler's outcome is
+      checked, not trusted: the kit freezes what it builds and records it,
+      and the send refuses any other value (`handler-result`), reads the
+      commands by index, and checks the decoded tags again, so a hand-built
+      outcome, a custom `map`, or a tag getter answering twice cannot pass
+      a target or a command the cell does not list. The types brand the
+      outcome the same way.
     - **One way in.** The machine is a box behind two computed values,
       `$state` and `$last`. The box's check refuses every write except the
       one `send` makes, and a history write (`write.revert`,
-      `write.replay`) of a value the machine held, unless that value's state
-      waits for a command's reply. A replayed waiting state would wait for
-      a reply no runner was asked for. Test 3. `make` takes any state, a
+      `write.replay`) of a value the machine held, unless the move into
+      that value's state asked for a command, or the value came from an
+      update that rolled back. A replayed waiting state would wait for a
+      reply no runner was asked for, and a rolled-back value would carry a
+      command no landed update asked for. Waiting is per move, not per
+      state: a state a cell may reach with or without a command waits only
+      when it was reached with one. No write reaches the box while a stage
+      is open in its realm, so a stage cannot bring back a value either.
+      Test 3. `make` takes any state, a
       waiting one included, so a saved session resumes.
     - **Work is a command, run after the update lands.** A handler is pure
       and returns an outcome. Purity is a documented rule, not a run-time
-      check: only a send from a handler throws (`send-in-send`). Refusing
+      check: only a send while a handler runs throws (`send-in-send`), to
+      any machine and from `transition` too, through one counter the
+      module keeps. Refusing
       box writes and stage calls while a handler runs would need a new
       place in `sorus-core`'s place word, and `transition` runs handlers
       outside any realm, where nothing could refuse them; the owner chose
@@ -1810,17 +1826,22 @@ there too.
       event is read the way a move is, and a send inside another update
       does not undo the update's other writes. A throw is kept for misuse.
     - **Misuse throws.** A send inside a handler (`send-in-send`) or a stage
-      recipe (`send-in-stage`), a move with commands and no runner
-      (`no-runner`, which undoes the update), a second runner
-      (`runner-attached`). Detach is idempotent. The runner is registered
+      recipe of the machine's realm (`send-in-stage`), a move with commands
+      and no runner (`no-runner`, which undoes the update), a second runner
+      (`runner-attached`), an attach inside an update or a stage
+      (`attach-in-update`), which would hand over commands the update could
+      still roll back (test 1). Detach is idempotent. The runner is registered
       with the realm, so `Realm.dispose` detaches it and `testRealm`
       reports it as `Machine.attach` (test 4).
     - **A command is not lost by a detach.** A command not yet delivered
       when its runner detaches stays pending and goes to the next runner
       at attach, in order; `Realm.dispose` discards it, and one whose move
       history took back is forgotten, checked against the box before each
-      call. One of an update that rolled back is forgotten at the next
-      send, attach, or delivery: a rollback writes no record, and a hook
+      call. One of an update that rolled back is marked not landed, never
+      delivered, refused if a write tries to bring it back, and forgotten
+      at the next delivery or attach outside an update: pruning inside an
+      update would read a value that update can still roll back and lose a
+      kept command. A rollback writes no record, and a hook
       on it would sit on `Realm.update`'s path (test 6). Dropping it, the first build, left
       a state waiting for a reply no one would send, reported only to
       `onError` (test 1: a waiting state must reach its reply). A late

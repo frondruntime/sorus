@@ -333,6 +333,140 @@ describe("the schema decides every value", () => {
   });
 });
 
+describe("what a handler returns is checked, not trusted", () => {
+  const two = Machine.spec({
+    states: { A: {}, B: {}, C: {} },
+    events: { Go: {} },
+    commands: { Ping: {}, Pong: {} },
+  });
+  const twoDefinition = Machine.definition(two, {
+    A: { Go: Machine.handle({ to: ["B"], commands: ["Ping"] }) },
+    B: { Go: Machine.handle({ to: ["A"] }) },
+    C: { Go: Machine.handle({ to: ["A"] }) },
+  });
+  type Any = (...args: ReadonlyArray<unknown>) => unknown;
+  const machineReturning = (outcome: (kit: { to: Any }) => unknown) =>
+    Machine(twoDefinition, {
+      A: { Go: (_state, _event, kit) => outcome(kit as never) as never },
+      B: { Go: (_state, _event, kit) => kit.to({ _tag: "A" }) },
+      C: { Go: (_state, _event, kit) => kit.to({ _tag: "A" }) },
+    });
+
+  test("an outcome written by hand throws handler-result, though its shape is right", () => {
+    const HandBuilt = machineReturning(() => ({ kind: "to", state: { _tag: "B" }, commands: [] }));
+    expect(codeOf(() => HandBuilt.transition({ _tag: "A" }, { _tag: "Go" }))).toBe(
+      "sorus-machine/handler-result",
+    );
+  });
+
+  test("a kit's outcome is frozen, so a handler cannot swap its commands after the check", () => {
+    const Swapped = machineReturning((kit) => {
+      const outcome = kit.to({ _tag: "B" }, { _tag: "Ping" }) as { commands: Array<unknown> };
+      expect(Object.isFrozen(outcome)).toBe(true);
+      expect(Object.isFrozen(outcome.commands)).toBe(true);
+      return outcome;
+    });
+    const step = Swapped.transition({ _tag: "A" }, { _tag: "Go" });
+    expect(step).toMatchObject({ kind: "to", commands: [{ _tag: "Ping" }] });
+  });
+
+  test("a tag that answers one value to the check and another to the decoder is refused", () => {
+    const shifty = (first: string, then: string) => {
+      let reads = 0;
+      return {
+        get _tag() {
+          reads++;
+          return reads === 1 ? first : then;
+        },
+      };
+    };
+    const ShiftyCommand = machineReturning((kit) => kit.to({ _tag: "B" }, shifty("Ping", "Pong")));
+    expect(codeOf(() => ShiftyCommand.transition({ _tag: "A" }, { _tag: "Go" }))).toBe(
+      "sorus-machine/undeclared-outcome",
+    );
+    const ShiftyState = machineReturning((kit) => kit.to(shifty("B", "C"), { _tag: "Ping" }));
+    expect(codeOf(() => ShiftyState.transition({ _tag: "A" }, { _tag: "Go" }))).toBe(
+      "sorus-machine/undeclared-outcome",
+    );
+  });
+
+  test("a state waits only when the move into it asked for a command", () => {
+    const loading = Machine.spec({
+      states: { Idle: {}, Loading: {}, Done: {} },
+      events: { Load: { cached: Schema.Boolean }, Reset: {}, Loaded: {} },
+      commands: { Fetch: {} },
+      reject: ["busy"],
+    });
+    class Loader extends Machine(
+      Machine.definition(loading, {
+        Idle: {
+          Load: Machine.handle({ to: ["Loading", "Done"], commands: ["Fetch"] }),
+          Reset: Machine.reject("busy"),
+          Loaded: Machine.reject("busy"),
+        },
+        Loading: {
+          Load: Machine.reject("busy"),
+          Reset: Machine.reject("busy"),
+          Loaded: Machine.handle({ to: ["Done"] }),
+        },
+        Done: {
+          Load: Machine.reject("busy"),
+          Reset: Machine.handle({ to: ["Idle"] }),
+          Loaded: Machine.reject("busy"),
+        },
+      }),
+      {
+        Idle: {
+          Load: (_state, event, kit) =>
+            event.cached
+              ? kit.to({ _tag: "Done" })
+              : kit.to({ _tag: "Loading" }, { _tag: "Fetch" }),
+        },
+        Loading: { Loaded: (_state, _event, kit) => kit.to({ _tag: "Done" }) },
+        Done: { Reset: (_state, _event, kit) => kit.to({ _tag: "Idle" }) },
+      },
+    ) {}
+    using realm = testRealm();
+    const loader = Loader.make(realm, { _tag: "Idle" });
+    const fetched: Array<string> = [];
+    const detach = Machine.attach(loader, (command) => fetched.push(command._tag));
+    const records: Array<UpdateRecord> = [];
+    const stop = Realm.onUpdate(realm, (record) => records.push(record));
+    loader.send({ _tag: "Load", cached: true });
+    loader.send({ _tag: "Reset" });
+    // Done was reached with no command, so history may write it back.
+    Realm.update(realm, (_read, write) => write.revert(records[1] as UpdateRecord));
+    expect(loader.peek()).toEqual({ _tag: "Done" });
+    loader.send({ _tag: "Reset" });
+    loader.send({ _tag: "Load", cached: false });
+    loader.send({ _tag: "Loaded" });
+    stop();
+    // Loading was reached with Fetch, so it waits: history cannot write it back.
+    expect(() =>
+      Realm.update(realm, (_read, write) => write.revert(records.at(-1) as UpdateRecord)),
+    ).toThrow(/waits for a command's reply/);
+    expect(fetched).toEqual(["Fetch"]);
+    detach();
+  });
+
+  test("a symbol-keyed field is frozen with the rest", () => {
+    const key = Symbol.for("sorus-machine/test");
+    const bag = Machine.spec({
+      states: { Holding: { payload: Schema.Unknown } },
+      events: { Touch: {} },
+      ignore: ["untouched"],
+    });
+    class Bag extends Machine(
+      Machine.definition(bag, { Holding: { Touch: Machine.ignore("untouched") } }),
+      {},
+    ) {}
+    using realm = testRealm();
+    const inner = { level: 1 };
+    Bag.make(realm, { _tag: "Holding", payload: { [key]: inner } });
+    expect(Object.isFrozen(inner)).toBe(true);
+  });
+});
+
 describe("the table is checked when it is built", () => {
   test("spec, definition, and Machine refuse malformed input", () => {
     expect(codeOf(() => Machine.spec({ states: {}, events: { A: {} } } as never))).toBe(
@@ -501,7 +635,7 @@ describe("history writes", () => {
     detach();
   });
 
-  test("a send inside a stage recipe throws, and a stage cannot write the box", () => {
+  test("a send inside a stage recipe throws", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const stage = Stage.make(realm);
@@ -510,6 +644,70 @@ describe("history writes", () => {
     );
     Stage.drop(stage);
     expect(signIn.peek()).toEqual({ _tag: "Collecting" });
+  });
+
+  test("a stage cannot write the box, visible or not, so the machine never shows a state send does not act on", () => {
+    for (const visible of [false, true]) {
+      using realm = testRealm();
+      const signIn = SignIn.make(realm, { _tag: "Challenge", id: "c-1" });
+      const { records, stop } = captureRecords(realm);
+      signIn.send({ _tag: "Restart" });
+      stop();
+      const stage = Stage.make(realm, { visible });
+      let thrown: unknown;
+      try {
+        Stage.update(stage, (_read, write) => write.revert(records[0] as UpdateRecord));
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ValueRejectedError);
+      expect(((thrown as ValueRejectedError).cause as SorusUsageError).code).toBe(
+        "sorus-machine/history-write",
+      );
+      expect(signIn.peek()).toEqual({ _tag: "Collecting" });
+      Stage.drop(stage);
+    }
+  });
+
+  test("history cannot write back a value of an update that rolled back", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    // An update whose send asked for an ignore's command, then threw: its record is captured inside it.
+    const skipping = Machine.spec({
+      states: { A: {} },
+      events: { Go: {} },
+      commands: { Ping: {} },
+      ignore: ["skip"],
+    });
+    class Skipper extends Machine(
+      Machine.definition(skipping, {
+        A: { Go: Machine.handle({ ignore: ["skip"], ignoreCommands: ["Ping"] }) },
+      }),
+      { A: { Go: (_state, _event, kit) => kit.ignore("skip", { _tag: "Ping" }) } },
+    ) {}
+    const skipper = Skipper.make(realm, { _tag: "A" });
+    const pings: Array<string> = [];
+    const detachSkipper = Machine.attach(skipper, (command) => pings.push(command._tag));
+    const box = coreOf(skipper, "test").box as Box<unknown>;
+    let provisional: unknown;
+    expect(() =>
+      Realm.update(realm, (read) => {
+        skipper.send({ _tag: "Go" });
+        provisional = read(box);
+        throw new Error("roll back");
+      }),
+    ).toThrow("roll back");
+    expect(pings).toEqual([]);
+    let thrown: unknown;
+    try {
+      Realm.update(realm, (_read, write) => write(box, provisional));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(ValueRejectedError);
+    expect(String((thrown as ValueRejectedError).message)).toMatch(/rolled back/);
+    expect(pings).toEqual([]);
+    detachSkipper();
   });
 
   test("a send beside an open stage lands at once and stays when the stage is dropped", () => {
@@ -599,6 +797,36 @@ describe("against the rest of Sorus", () => {
     expect(codeOf(() => loop.send({ _tag: "Go" }))).toBe("sorus-machine/send-in-send");
   });
 
+  test("a send while any handler runs throws send-in-send: another machine's, or transition's", () => {
+    using realm = testRealm();
+    const tiny = Machine.spec({ states: { A: {}, B: {} }, events: { Go: {} } });
+    const tinyDefinition = Machine.definition(tiny, {
+      A: { Go: Machine.handle({ to: ["B"] }) },
+      B: { Go: Machine.handle({ to: ["A"] }) },
+    });
+    let other: { send(event: { _tag: "Go" }): undefined } | undefined;
+    class Outer extends Machine(tinyDefinition, {
+      A: {
+        Go: (_state, _event, kit) => {
+          other?.send({ _tag: "Go" });
+          return kit.to({ _tag: "B" });
+        },
+      },
+      B: { Go: (_state, _event, kit) => kit.to({ _tag: "A" }) },
+    }) {}
+    const outer = Outer.make(realm, { _tag: "A" });
+    const inner = Outer.make(realm, { _tag: "A" });
+    other = inner;
+    expect(codeOf(() => outer.send({ _tag: "Go" }))).toBe("sorus-machine/send-in-send");
+    expect(outer.peek()).toEqual({ _tag: "A" });
+    expect(inner.peek()).toEqual({ _tag: "A" });
+    other = outer;
+    expect(codeOf(() => Outer.transition({ _tag: "A" }, { _tag: "Go" }))).toBe(
+      "sorus-machine/send-in-send",
+    );
+    expect(outer.peek()).toEqual({ _tag: "A" });
+  });
+
   test("derivations and watches see each landed state once", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
@@ -653,6 +881,59 @@ describe("against the rest of Sorus", () => {
 });
 
 describe("the runner", () => {
+  test("attach inside an update or a stage throws attach-in-update and attaches nothing", () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const delivered: Array<string> = [];
+    const first = Machine.attach(signIn, () => undefined);
+    // A pending command of an update that landed, left by a runner that detached.
+    first();
+    expect(
+      codeOf(() =>
+        Realm.update(realm, () => {
+          Machine.attach(signIn, (command) => delivered.push(command._tag));
+        }),
+      ),
+    ).toBe("sorus-machine/attach-in-update");
+    const stage = Stage.make(realm);
+    expect(
+      codeOf(() =>
+        Stage.update(stage, () => {
+          Machine.attach(signIn, (command) => delivered.push(command._tag));
+        }),
+      ),
+    ).toBe("sorus-machine/attach-in-update");
+    Stage.drop(stage);
+    expect(delivered).toEqual([]);
+    const detach = Machine.attach(signIn, (command) => delivered.push(command._tag));
+    signIn.send(submit);
+    expect(delivered).toEqual(["SendPassword"]);
+    detach();
+  });
+
+  test("a pending command survives an update that reads it and rolls back", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const first = Machine.attach(signIn, () => first());
+    Realm.update(realm, () => {
+      signIn.send(submit);
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-2" });
+    });
+    // An update that sends, then throws: the kept command must still be pending after it.
+    expect(() =>
+      Realm.update(realm, () => {
+        signIn.send({ _tag: "Restart" });
+        throw new Error("roll back");
+      }),
+    ).toThrow("roll back");
+    const late: Array<string> = [];
+    const second = Machine.attach(signIn, (command) => late.push(opOf(command)));
+    expect(late).toEqual(["op-2"]);
+    second();
+  });
+
   test("a send with commands and no runner throws and changes nothing", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });

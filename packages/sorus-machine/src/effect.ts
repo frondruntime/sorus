@@ -32,6 +32,18 @@ export interface ScopedRunner<M, R, E extends EventOf<M> = EventOf<M>> {
  * `sorus-machine/runner-attached` when a runner is attached already and
  * `sorus-machine/runner` for a runner without `run` and `onCrash`.
  */
+/** Keys an event names that its schema does not declare: `send` refuses them, so onCrash may not return them. */
+type ExcessKeys<M, E> = E extends { readonly _tag: infer Tag }
+  ? Exclude<keyof E, keyof Extract<EventOf<M>, { readonly _tag: Tag }>>
+  : never;
+
+/** Refuses at compile time an onCrash whose event has a key its schema does not declare. */
+type CrashEventChecked<M, E> = [ExcessKeys<M, E>] extends [never]
+  ? unknown
+  : {
+      readonly onCrash: `onCrash returns an event with a key its schema does not declare: ${ExcessKeys<M, E> & string}`;
+    };
+
 // `E` is inferred, `const`, from what onCrash returns: a return checked
 // against a type parameter's constraint would widen its `_tag` to string.
 export const attachScoped = <
@@ -40,7 +52,7 @@ export const attachScoped = <
   const E extends EventOf<M> = EventOf<M>,
 >(
   machine: M,
-  runner: ScopedRunner<M, R, E>,
+  runner: ScopedRunner<M, R, E> & CrashEventChecked<M, E>,
 ): Effect.Effect<void, never, Scope.Scope | R> =>
   Effect.gen(function* () {
     const realm = coreOf(machine, "Machine.attachScoped").realm;

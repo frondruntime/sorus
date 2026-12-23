@@ -26,21 +26,30 @@ import { decodeOrThrow, decodersOf, type Spec, type SpecTypes } from "./spec.ts"
 
 type Tagged = { readonly _tag: string };
 
-/** What a handler returns: a move, a skip, or a refusal, among those its cell lists. */
+declare const outcomeBrand: unique symbol;
+
+/** Marks an outcome the kit built: an object written by hand has no such key, so it does not compile as one. */
+interface KitBuilt {
+  readonly [outcomeBrand]: true;
+}
+
+/** What a handler returns: a move, a skip, or a refusal, among those its cell lists, built by its kit. */
 export type Outcome<S extends SpecTypes, C> =
   C extends HandleCell<infer To, infer Ignore, infer Reject, infer Command, infer IgnoreCommand>
-    ?
-        | {
-            readonly kind: "to";
-            readonly state: Of<S["State"], To>;
-            readonly commands: ReadonlyArray<Of<S["Command"], Command>>;
-          }
-        | {
-            readonly kind: "ignore";
-            readonly reason: Ignore;
-            readonly commands: ReadonlyArray<Of<S["Command"], IgnoreCommand>>;
-          }
-        | { readonly kind: "reject"; readonly reason: Reject }
+    ? KitBuilt &
+        (
+          | {
+              readonly kind: "to";
+              readonly state: Of<S["State"], To>;
+              readonly commands: ReadonlyArray<Of<S["Command"], Command>>;
+            }
+          | {
+              readonly kind: "ignore";
+              readonly reason: Ignore;
+              readonly commands: ReadonlyArray<Of<S["Command"], IgnoreCommand>>;
+            }
+          | { readonly kind: "reject"; readonly reason: Reject }
+        )
     : never;
 
 /** Handed to each handler, typed by its cell: it builds only the outcomes the cell lists. */
@@ -61,22 +70,34 @@ export interface Kit<S extends SpecTypes, C> {
 
 type AnyHandle = HandleCell<string, string, string, string, string>;
 
+type KindOf<C> = C extends { readonly kind: infer Kind } ? Kind : never;
+
+// A cell that may be a handle cell needs an entry; one that may also be another kind
+// (a cell chosen by a condition) takes `never`, so no behavior compiles for it.
 type HandledEvents<Row> = {
-  [Event in keyof Row]: Row[Event] extends AnyHandle ? Event : never;
+  [Event in keyof Row]: "handle" extends KindOf<Row[Event]> ? Event : never;
 }[keyof Row];
+
+type HandlerOf<S extends SpecTypes, State, Event, C> = [KindOf<C>] extends ["handle"]
+  ? (state: Of<S["State"], State>, event: Of<S["Event"], Event>, kit: Kit<S, C>) => Outcome<S, C>
+  : never;
 
 /**
  * A handler for exactly the handle cells of the table: a state with none
  * has no entry, and an ignore or reject cell has no handler. Each takes the
  * state and the event narrowed to their tags, and the kit of its cell.
  */
-export type Behavior<S extends SpecTypes, T extends Table<S>> = {
+export type Behavior<S extends SpecTypes, T extends Table<S>> =
+  BehaviorOf<S, T> extends infer B
+    ? // A table with no handle cell maps to `{}`, which takes any object: it takes none instead.
+      keyof B extends never
+      ? { readonly [state: string]: never }
+      : B
+    : never;
+
+type BehaviorOf<S extends SpecTypes, T extends Table<S>> = {
   readonly [State in keyof T as HandledEvents<T[State]> extends never ? never : State]: {
-    readonly [Event in HandledEvents<T[State]>]: (
-      state: Of<S["State"], State>,
-      event: Of<S["Event"], Event>,
-      kit: Kit<S, T[State][Event]>,
-    ) => Outcome<S, T[State][Event]>;
+    readonly [Event in HandledEvents<T[State]>]: HandlerOf<S, State, Event, T[State][Event]>;
   };
 };
 
@@ -181,16 +202,37 @@ interface Held {
   readonly state: Tagged;
   readonly outbox: ReadonlyArray<number>;
   readonly last: unknown;
+  /** Whether the move into `state` asked for a command, so the state waits for its reply. */
+  readonly waits: boolean;
+}
+
+/** A command not yet delivered, and whether an update that holds it has landed. */
+interface Pending {
+  readonly command: Tagged;
+  landed: boolean;
 }
 
 export const usage = (code: string, message: string): SorusUsageError =>
   new SorusUsageError(`sorus-machine/${code}`, `sorus-machine: ${message}`);
 
+/** The outcomes the kit built: a handler's return is checked against this, never by its shape. */
+const built = new WeakSet<object>();
+
+const outcomeOf = <O extends object>(outcome: O): O => {
+  built.add(Object.freeze(outcome));
+  return outcome;
+};
+
 const kit = Object.freeze({
-  to: (state: Tagged, ...commands: Array<Tagged>) => ({ kind: "to", state, commands }),
-  ignore: (reason: string, ...commands: Array<Tagged>) => ({ kind: "ignore", reason, commands }),
-  reject: (reason: string) => ({ kind: "reject", reason }),
+  to: (state: Tagged, ...commands: Array<Tagged>) =>
+    outcomeOf({ kind: "to", state, commands: Object.freeze(commands) }),
+  ignore: (reason: string, ...commands: Array<Tagged>) =>
+    outcomeOf({ kind: "ignore", reason, commands: Object.freeze(commands) }),
+  reject: (reason: string) => outcomeOf({ kind: "reject", reason }),
 });
+
+/** How many handlers run now, in any machine or `transition`: a send while one runs throws. */
+let handling = 0;
 
 /** Ids of commands, never reused, so an undo or a replay cannot make one stand for another. */
 let nextCommandId = 0;
@@ -292,33 +334,49 @@ const programOf = (
     const handler = (behavior[from._tag] as Readonly<Record<string, Handler>>)[
       event._tag
     ] as Handler;
-    const outcome: unknown = handler(from, event, kit);
-    if (!isPlainObject(outcome)) {
+    let returned: unknown;
+    handling++;
+    try {
+      returned = handler(from, event, kit);
+    } finally {
+      handling--;
+    }
+    if (typeof returned !== "object" || returned === null || !built.has(returned)) {
       throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
     }
+    const outcome = returned as Readonly<Record<string, unknown>>;
     /** Checks and decodes the commands an outcome asks for, against the list its cell declares. */
     const commandsOf = (
       asked: ReadonlyArray<unknown>,
       declared: ReadonlyArray<string>,
       list: string,
-    ): ReadonlyArray<Tagged> =>
-      Object.freeze(
-        asked.map((command) => {
-          const commandTag = isPlainObject(command) ? command["_tag"] : undefined;
-          if (typeof commandTag !== "string" || !declared.includes(commandTag)) {
-            throw usage(
-              "undeclared-outcome",
-              `the handler of ${where} asked for the command ${JSON.stringify(commandTag)}, which its cell's ${list} does not list`,
-            );
-          }
-          return decodeOrThrow(
-            decoders.command,
-            command,
-            "sorus-machine/command-rejected",
-            `the command ${commandTag} of ${where}`,
-          ) as Tagged;
-        }),
-      );
+    ): ReadonlyArray<Tagged> => {
+      const undeclared = (commandTag: unknown): SorusUsageError =>
+        usage(
+          "undeclared-outcome",
+          `the handler of ${where} asked for the command ${JSON.stringify(commandTag)}, which its cell's ${list} does not list`,
+        );
+      const commands: Array<Tagged> = [];
+      for (let index = 0; index < asked.length; index++) {
+        const command = asked[index];
+        const commandTag = isPlainObject(command) ? command["_tag"] : undefined;
+        if (typeof commandTag !== "string" || !declared.includes(commandTag)) {
+          throw undeclared(commandTag);
+        }
+        const decoded = decodeOrThrow(
+          decoders.command,
+          command,
+          "sorus-machine/command-rejected",
+          `the command ${commandTag} of ${where}`,
+        ) as Tagged;
+        // A getter may answer one tag to the check and another to the decoder: the decoded value decides.
+        if (!declared.includes(decoded._tag)) {
+          throw undeclared(decoded._tag);
+        }
+        commands.push(decoded);
+      }
+      return Object.freeze(commands);
+    };
     if (outcome["kind"] === "ignore" || outcome["kind"] === "reject") {
       const reason = outcome["reason"];
       const declared = outcome["kind"] === "ignore" ? cell.ignore : cell.reject;
@@ -331,22 +389,22 @@ const programOf = (
       if (outcome["kind"] === "reject") {
         return { event, from, step: { kind: "reject", reason } as AnyStep };
       }
-      if (!Array.isArray(outcome["commands"])) {
-        throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
-      }
-      const commands = commandsOf(outcome["commands"], cell.ignoreCommands, "ignoreCommands");
+      const commands = commandsOf(
+        outcome["commands"] as ReadonlyArray<unknown>,
+        cell.ignoreCommands,
+        "ignoreCommands",
+      );
       return { event, from, step: { kind: "ignore", reason, commands } as AnyStep };
-    }
-    if (outcome["kind"] !== "to" || !Array.isArray(outcome["commands"])) {
-      throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
     }
     const target = outcome["state"];
     const targetTag = isPlainObject(target) ? target["_tag"] : undefined;
-    if (typeof targetTag !== "string" || !cell.to.includes(targetTag)) {
-      throw usage(
+    const undeclaredTarget = (tag: unknown): SorusUsageError =>
+      usage(
         "undeclared-outcome",
-        `the handler of ${where} moved to ${JSON.stringify(targetTag)}, which its cell's to does not list`,
+        `the handler of ${where} moved to ${JSON.stringify(tag)}, which its cell's to does not list`,
       );
+    if (typeof targetTag !== "string" || !cell.to.includes(targetTag)) {
+      throw undeclaredTarget(targetTag);
     }
     const state = decodeOrThrow(
       decoders.state,
@@ -354,6 +412,9 @@ const programOf = (
       "sorus-machine/state-rejected",
       `the state ${where} moved to`,
     ) as Tagged;
+    if (!cell.to.includes(state._tag)) {
+      throw undeclaredTarget(state._tag);
+    }
     const commands = commandsOf(
       outcome["commands"] as ReadonlyArray<unknown>,
       cell.commands,
@@ -382,7 +443,7 @@ class Core {
    * The commands not yet delivered, by id, in the order they were asked for.
    * They outlive a detach: the next runner attached receives them.
    */
-  readonly pending = new Map<number, Tagged>();
+  readonly pending = new Map<number, Pending>();
   /** While commands wait with no runner: drops the listener that discards them at `Realm.dispose`. */
   discardAtDispose: (() => void) | undefined = undefined;
   writing = false;
@@ -398,6 +459,7 @@ class Core {
       state: initial,
       outbox: Object.freeze([]),
       last: undefined,
+      waits: program.waiting.has(initial._tag),
     });
     this.produced.add(held);
     // make may start in a waiting state: a restored session whose reply the
@@ -411,13 +473,24 @@ class Core {
   }
 
   /**
-   * The box's check. A send's write passes; any other write is history
-   * (`Realm`'s record replayed or reverted, a stage, a tool): it may only
-   * write back a value this machine held, in a state that waits for nothing.
+   * The box's check. A send's write passes; a stage's write is refused; any
+   * other write is history (`Realm`'s record replayed or reverted, a tool):
+   * it may only write back a value this machine held, in a state that waits
+   * for nothing, whose commands landed.
    */
   check(value: unknown): Rejection | undefined {
     if (this.writing) {
       return undefined;
+    }
+    if ((this.realm as unknown as ObservableRealm).stagedPlace !== undefined) {
+      return {
+        message:
+          "sorus-machine: a stage cannot write a machine; a stage is dropped or replayed, and only send moves it",
+        cause: usage(
+          "history-write",
+          "a stage cannot write a machine; a stage is dropped or replayed, and only send moves it",
+        ),
+      };
     }
     if (typeof value !== "object" || value === null || !this.produced.has(value as Held)) {
       return {
@@ -430,7 +503,7 @@ class Core {
       };
     }
     const tag = (value as Held).state._tag;
-    if (this.program.waiting.has(tag)) {
+    if ((value as Held).waits) {
       return {
         message: `sorus-machine: history cannot write back the state ${tag}, which waits for a command's reply`,
         cause: usage(
@@ -439,10 +512,29 @@ class Core {
         ),
       };
     }
+    // A command no landed update held belongs to one that rolled back: writing it back would run it.
+    for (const id of (value as Held).outbox) {
+      if (this.pending.get(id)?.landed === false) {
+        return {
+          message:
+            "sorus-machine: history writes back only a value whose update landed, not one of an update that rolled back",
+          cause: usage(
+            "history-write",
+            "history writes back only a value whose update landed, not one of an update that rolled back",
+          ),
+        };
+      }
+    }
     return undefined;
   }
 
   send(event: unknown): void {
+    if (handling > 0) {
+      throw usage(
+        "send-in-send",
+        "send runs inside a handler; a handler returns an outcome, it does not send",
+      );
+    }
     if ((this.realm as unknown as ObservableRealm).stagedPlace !== undefined) {
       throw usage(
         "send-in-stage",
@@ -459,16 +551,15 @@ class Core {
       this.sending = true;
       try {
         const held = read(this.box);
-        // A pending id the box does not hold came from an update that rolled back: no record reports it.
-        if (this.pending.size > 0) {
-          this.prune(held.outbox);
-        }
+        // Pending ids are pruned only where an update landed: held may still roll back.
         const { event: decoded, from, step } = this.program.step(held.state, event);
         let state = held.state;
         let outbox = held.outbox;
+        let waits = held.waits;
         let last: unknown;
         if (step.kind === "to") {
           state = step.state;
+          waits = step.commands.length > 0;
           last = Object.freeze({
             kind: "to",
             event: decoded._tag,
@@ -488,12 +579,12 @@ class Core {
           }
           const ids = commands.map((command) => {
             const id = nextCommandId++;
-            this.pending.set(id, command);
+            this.pending.set(id, { command, landed: false });
             return id;
           });
           outbox = Object.freeze([...held.outbox.filter((id) => this.pending.has(id)), ...ids]);
         }
-        const next: Held = Object.freeze({ state, outbox, last });
+        const next: Held = Object.freeze({ state, outbox, last, waits });
         this.produced.add(next);
         this.writing = true;
         try {
@@ -520,10 +611,11 @@ class Core {
    */
   deliver(after: Held): void {
     for (const id of after.outbox) {
-      const command = this.pending.get(id);
-      if (command === undefined) {
+      const entry = this.pending.get(id);
+      if (entry === undefined) {
         continue;
       }
+      const command = entry.command;
       const runner = this.runner;
       if (runner === undefined) {
         break;
@@ -541,8 +633,18 @@ class Core {
       }
     }
     // An id the box does not hold now came from an update that rolled back.
-    if (this.pending.size > 0) {
+    if (this.pending.size > 0 && (this.realm as unknown as ObservableRealm).updateDepth === 0) {
       this.prune(peek(this.box).outbox);
+    }
+  }
+
+  /** Marks landed the pending commands `outbox`, a value of a landed update, holds. */
+  land(outbox: ReadonlyArray<number>): void {
+    for (const id of outbox) {
+      const entry = this.pending.get(id);
+      if (entry !== undefined) {
+        entry.landed = true;
+      }
     }
   }
 
@@ -562,9 +664,17 @@ class Core {
         "attach takes a machine with no runner; detach the one attached first",
       );
     }
+    const owner = this.realm as unknown as ObservableRealm;
+    if (owner.updateDepth > 0 || owner.stagedPlace !== undefined) {
+      throw usage(
+        "attach-in-update",
+        "attach runs outside an update or a stage; a runner receives only commands of updates that landed",
+      );
+    }
     const stopUpdates = Realm.onUpdate(this.realm, (record) => {
       for (const change of record.boxes) {
         if (change.box === this.box) {
+          this.land((change.after as Held).outbox);
           this.deliver(change.after as Held);
         }
       }
@@ -591,9 +701,11 @@ class Core {
       this.discardAtDispose();
       this.discardAtDispose = undefined;
     }
-    // Commands a detached runner left: delivered now, outside any update (Realm.onUpdate refuses a recipe).
+    // Commands a detached runner left: the box's value has landed, since attach runs outside an update.
     if (this.pending.size > 0) {
-      this.deliver(peek(this.box));
+      const now = peek(this.box);
+      this.land(now.outbox);
+      this.deliver(now);
     }
     return detach;
   }

@@ -74,7 +74,7 @@ mind while writing code.
       `Machine.attach(machine, run)` attaches, or
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
       runner replies with `send`, and `onCrash` names the event a crashed
-      command sends. Attach it before the first send that asks for a
+      command sends. Attach it outside any update, before the first send that asks for a
       command. A send in a stage recipe throws; one beside an open stage
       outlives its drop. A reply carries its attempt, which the waiting
       state also holds, and the handler skips a stale one with `kit.ignore`.

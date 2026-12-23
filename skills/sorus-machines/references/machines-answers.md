@@ -48,13 +48,21 @@ with `sorus-machine/runner`, and a scope already closed with
 import { Machine } from "@frondruntime/sorus-machine";
 import { Effect } from "effect";
 
-export const runSignIn = Machine.attachScoped(signIn, {
+// A machine takes one runner at a time, so this one has its own instance.
+export const scopedSignIn = SignIn.make(realm, { _tag: "Collecting" });
+
+export const runSignIn = Machine.attachScoped(scopedSignIn, {
   run: (command) =>
     Effect.tryPromise(() => signInRequest(command.email, command.password)).pipe(
       Effect.match({
-        onSuccess: (user) => signIn.send({ _tag: "Accepted", attempt: command.attempt, user }),
+        onSuccess: (user) =>
+          scopedSignIn.send({ _tag: "Accepted", attempt: command.attempt, user }),
         onFailure: (error) =>
-          signIn.send({ _tag: "Failed", attempt: command.attempt, error: String(error.cause) }),
+          scopedSignIn.send({
+            _tag: "Failed",
+            attempt: command.attempt,
+            error: String(error.cause),
+          }),
       }),
     ),
   // A defect in run, or in a send it makes, still answers the attempt.

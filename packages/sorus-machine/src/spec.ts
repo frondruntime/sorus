@@ -291,6 +291,8 @@ const freezeDeep = (value: unknown): unknown => {
     return value;
   // Marked before the walk, so a cycle ends.
   deepFrozen.add(value);
-  for (const key of Object.keys(value)) freezeDeep((value as Record<string, unknown>)[key]);
+  // Symbol keys too: a schema may declare one.
+  for (const key of Reflect.ownKeys(value))
+    freezeDeep((value as Record<PropertyKey, unknown>)[key]);
   return Object.isFrozen(value) ? value : Object.freeze(value);
 };

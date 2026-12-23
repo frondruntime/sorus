@@ -1944,8 +1944,10 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   state alone, which is what `make` takes back.
 - **The box's check.** The box is made with a check that passes only a
   write `send` makes (a flag set around its one `write`), and otherwise a
-  value the machine held, the same object, whose state does not wait for a
-  command's reply.
+  value the machine held, the same object, whose move asked for no
+  command (`waits`, stored with the value) and whose commands all belong
+  to landed updates. While a stage is open in the realm it refuses every
+  write.
   The check runs on every write, so a history write (`write.revert`,
   `write.replay`) is checked one record at a time, and a refused one
   throws a `ValueRejectedError` whose cause carries
@@ -1956,8 +1958,10 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   The kit returns tagged outcomes; the send checks each against the cell's
   `to`, `ignore`, `reject`, and `commands`, decodes the new state and the
   commands, and writes the next value inside `Realm.update`, joining an
-  update already open. A flag on the machine, set while its handler runs,
-  refuses a send from inside a handler; the realm's staged place refuses a
+  update already open. A module counter, raised while any handler runs,
+  refuses a send to any machine from inside a handler; the kit freezes
+  each outcome and records it in a `WeakSet`, and the send refuses an
+  outcome not recorded there; the realm's staged place refuses a
   send from inside a stage recipe.
 - **Commands.** A move's commands get ids, kept in a map on the machine
   and appended to the box's `outbox`. The attached runner's
@@ -1965,10 +1969,13 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   calls the runner once per pending id, in order, outside the update; a
   throw goes to `onError` and the next command runs. Before each call the
   listener checks that the box still holds the id, since an earlier
-  listener may have undone the update. An id the box no longer holds came
-  from an update that rolled back, and is forgotten at the next delivery,
-  send, or attach: a rollback writes no record, so nothing reports it
-  sooner, and the map holds its command until then.
+  listener may have undone the update. Each entry is marked landed when
+  the listener sees its update land; one never marked came from an update
+  that rolled back, and the box refuses a write that would bring it back.
+  It is forgotten at the next delivery or attach outside an update: a
+  rollback writes no record, so nothing reports it sooner, and pruning
+  inside an update could drop a command that update keeps. `attach`
+  refuses to run inside an update or a stage for the same reason.
   With no runner attached, delivery stops and the ids stay pending; the
   next `attach` delivers them, in order, so a detach in the middle of a
   delivery loses nothing. `Realm.dispose` clears the map. A throwing

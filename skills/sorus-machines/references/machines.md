@@ -183,11 +183,14 @@ export const step = SignIn.transition(
   and the box behind them refuses any other write: a `write`, a stage, or a
   tool throws a `ValueRejectedError` whose `cause` carries
   `sorus-machine/history-write`. A state the table does not
-  reach cannot be written.
+  reach cannot be written, and no write reaches the box while a stage is
+  open in its realm, visible or not.
 - Every value is decoded against the spec before it is used: the initial
   state at `make`, each event at `send`, and the state and commands a
   handler returns. A field the schema does not declare is an error, and a
-  decoded value is frozen, arrays and plain objects inside it included.
+  decoded value is frozen, arrays, plain objects, and symbol-keyed fields
+  inside it included; an instance of a class, such as a `Date`, is kept
+  as decoded, not frozen.
   A refused value throws `sorus-machine/state-rejected`,
   `sorus-machine/event-rejected`, or `sorus-machine/command-rejected`.
 - A handler answers only what its cell lists. The kit is typed by the cell,
@@ -201,7 +204,8 @@ export const step = SignIn.transition(
 - A handler is pure: it returns an outcome and does nothing else. It
   writes no box, opens, updates, or applies no stage, and does no outside
   work; work goes in a command, which the runner does after the update
-  lands. Only a send from a handler is refused at run time
+  lands. Only a send while a handler runs, to any machine and from
+  `transition` too, is refused at run time
   (`sorus-machine/send-in-send`); the rest is the author's to keep,
   because `SignIn.transition` and every send run the same handler, and a
   write there lands wherever it runs. Data that must match the state is
@@ -249,7 +253,7 @@ export class Impure extends Machine(definition, {
   the whole update back, the machine's move and its commands with it. A
   rejected event does not throw: it lands, with
   `{ kind: "reject", event, reason }` in `$last`, so a refusal is read the
-  way a move is. A send inside a stage recipe throws
+  way a move is. A send inside a stage recipe of the machine's realm throws
   `sorus-machine/send-in-stage`: a stage can be dropped and replays its
   recipe when applied, so a move there would report a state that never
   lands. A machine moves around stages: a send beside an open stage lands
@@ -265,7 +269,9 @@ export class Impure extends Machine(definition, {
   failure event itself, or uses `attachScoped`, whose `onCrash` names the
   event a crash sends.
 - One runner per machine: a second `attach` throws
-  `sorus-machine/runner-attached`. Detach is idempotent; `Realm.dispose`
+  `sorus-machine/runner-attached`. `attach` inside an update or a stage
+  recipe throws `sorus-machine/attach-in-update`, since the update could
+  still roll back the commands it would hand over. Detach is idempotent; `Realm.dispose`
   detaches too, and `testRealm` reports a runner left attached as
   `Machine.attach`. A command not yet delivered when its runner detaches
   stays pending, and the next runner receives it when it attaches, in
@@ -273,8 +279,9 @@ export class Impure extends Machine(definition, {
   whose move history took back (an undo of the send, including one an
   earlier `Realm.onUpdate` listener makes before delivery) is not
   delivered. A command of an update that rolled back is forgotten at the
-  machine's next send, attach, or delivery, or at `Realm.dispose`, which
-  discards the pending commands; until then the machine holds its value. A command can arrive
+  machine's next delivery or attach outside an update, or at
+  `Realm.dispose`, which discards the pending commands; until then it is
+  never delivered, and no write can bring it back. A command can arrive
   after the state moved on; the table skips its late reply the way it
   skips any stale one.
 - A reply from an earlier attempt carries the attempt it answers, and the
@@ -283,9 +290,9 @@ export class Impure extends Machine(definition, {
   attempts itself: what identifies one is the application's.
 - History writes back only what the machine held. Replaying or reverting
   a record of `Realm.onUpdate` writes a value this machine produced, and
-  never a state that waits for a command's reply (a state a handle cell
-  with `commands` enters), because the reply would never come: such a
-  write is refused the same way. Each record is checked as it
+  never a state that waits for a command's reply (a state the move into it
+  asked for commands), because the reply would never come, nor a value of
+  an update that rolled back: such a write is refused the same way. Each record is checked as it
   is written.
 - `make` may start in any state, a waiting one included, so a restored
   session resumes where it stopped; the application then sends the reply

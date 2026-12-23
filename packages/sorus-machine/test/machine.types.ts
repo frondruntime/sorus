@@ -292,3 +292,49 @@ export const encodedAsNumber: number = Schema.encodeSync(counted.State)({
   _tag: "Counted",
   count: 1,
 }).count;
+
+// An onCrash event with a key its schema does not declare: send would refuse it.
+export const excessCrash = Machine.attachScoped(signIn, {
+  run: () => Effect.void,
+  // @ts-expect-error: extra is not a key of Restart
+  onCrash: () => ({ _tag: "Restart", extra: 1 }),
+});
+
+// A handler returns what its kit built; an object written by hand does not compile.
+const twoStates = Machine.spec({
+  states: { A: {}, B: {} },
+  events: { Go: {} },
+  ignore: ["idle"],
+});
+const twoTable = Machine.definition(twoStates, {
+  A: { Go: Machine.handle({ to: ["B"] }) },
+  B: { Go: Machine.ignore("idle") },
+});
+export class HandBuilt extends Machine(twoTable, {
+  A: {
+    // @ts-expect-error: a hand-built outcome lacks the kit's brand
+    Go: () => ({ kind: "to", state: { _tag: "B" }, commands: [] }),
+  },
+}) {}
+
+// A table with no handle cell takes no handlers.
+const quiet = Machine.spec({ states: { A: {} }, events: { Go: {} }, ignore: ["idle"] });
+const quietTable = Machine.definition(quiet, { A: { Go: Machine.ignore("idle") } });
+export class Quiet extends Machine(quietTable, {}) {}
+export class QuietWithHandler extends Machine(quietTable, {
+  // @ts-expect-error: Go is an ignore cell, so it takes no handler
+  A: { Go: () => null },
+}) {}
+
+// A cell chosen by a condition may be a handle cell or not: no behavior compiles for it.
+declare const handled: boolean;
+const mixedTable = Machine.definition(twoStates, {
+  A: { Go: handled ? Machine.handle({ to: ["B"] }) : Machine.ignore("idle") },
+  B: { Go: Machine.ignore("idle") },
+});
+// @ts-expect-error: the mixed cell needs an entry, and no handler fits it
+export class MixedWithout extends Machine(mixedTable, {}) {}
+export class MixedWith extends Machine(mixedTable, {
+  // @ts-expect-error: no handler is assignable to a cell that may be an ignore cell
+  A: { Go: (_state, _event, kit) => kit.to({ _tag: "B" }) },
+}) {}

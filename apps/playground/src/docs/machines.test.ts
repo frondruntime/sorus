@@ -2,7 +2,9 @@
 // Backs the claims docs/public/machines/machines.md makes about the samples in `machines.ts`.
 import { expect, test } from "bun:test";
 import { Source } from "@frondruntime/sorus";
-import { detach, signIn, status, step, submit } from "./machines.ts";
+import { Machine } from "@frondruntime/sorus-machine";
+import { Effect } from "effect";
+import { detach, runSignIn, scopedSignIn, signIn, status, step, submit } from "./machines.ts";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -23,4 +25,19 @@ test("a refused password goes back to Collecting with the error, and a right one
 test("transition answers a late reply with ignore, outside any realm", () => {
   expect(step).toEqual({ kind: "ignore", reason: "stale", commands: [] });
   detach();
+});
+
+test("the scoped runner answers while its scope is open, and detaches when it closes", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* runSignIn;
+        scopedSignIn.send({ _tag: "Submit", attempt: 1, email: "a@b.c", password: "secret" });
+        yield* Effect.promise(settle);
+        expect(scopedSignIn.peek()).toEqual({ _tag: "SignedIn", user: "a@b.c" });
+      }),
+    ),
+  );
+  // Closed scope: another runner may attach.
+  Machine.attach(scopedSignIn, () => undefined)();
 });
