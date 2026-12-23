@@ -27,34 +27,38 @@ type Tagged = { readonly _tag: string };
 
 /** What a handler returns: a move, a skip, or a refusal, among those its cell lists. */
 export type Outcome<S extends SpecTypes, C> =
-  C extends HandleCell<infer To, infer Ignore, infer Reject, infer Command>
+  C extends HandleCell<infer To, infer Ignore, infer Reject, infer Command, infer IgnoreCommand>
     ?
         | {
             readonly kind: "to";
             readonly state: Of<S["State"], To>;
             readonly commands: ReadonlyArray<Of<S["Command"], Command>>;
           }
-        | { readonly kind: "ignore"; readonly reason: Ignore }
+        | {
+            readonly kind: "ignore";
+            readonly reason: Ignore;
+            readonly commands: ReadonlyArray<Of<S["Command"], IgnoreCommand>>;
+          }
         | { readonly kind: "reject"; readonly reason: Reject }
     : never;
 
 /** Handed to each handler, typed by its cell: it builds only the outcomes the cell lists. */
 export interface Kit<S extends SpecTypes, C> {
   /** Moves to `state`, asking the runner for `commands` once the update lands. */
-  readonly to: C extends HandleCell<infer To, string, string, infer Command>
+  readonly to: C extends HandleCell<infer To, string, string, infer Command, string>
     ? (state: Of<S["State"], To>, ...commands: Array<Of<S["Command"], Command>>) => Outcome<S, C>
     : never;
-  /** Skips the event for `reason`. */
-  readonly ignore: C extends HandleCell<string, infer Ignore, string, string>
-    ? (reason: Ignore) => Outcome<S, C>
+  /** Skips the event for `reason`, asking the runner for `commands` once the update lands. */
+  readonly ignore: C extends HandleCell<string, infer Ignore, string, string, infer IgnoreCommand>
+    ? (reason: Ignore, ...commands: Array<Of<S["Command"], IgnoreCommand>>) => Outcome<S, C>
     : never;
   /** Refuses the event for `reason`. */
-  readonly reject: C extends HandleCell<string, string, infer Reject, string>
+  readonly reject: C extends HandleCell<string, string, infer Reject, string, string>
     ? (reason: Reject) => Outcome<S, C>
     : never;
 }
 
-type AnyHandle = HandleCell<string, string, string, string>;
+type AnyHandle = HandleCell<string, string, string, string, string>;
 
 type HandledEvents<Row> = {
   [Event in keyof Row]: Row[Event] extends AnyHandle ? Event : never;
@@ -93,7 +97,11 @@ export type Step<S extends SpecTypes> =
       readonly state: S["State"];
       readonly commands: ReadonlyArray<S["Command"]>;
     }
-  | { readonly kind: "ignore"; readonly reason: S["Ignore"] }
+  | {
+      readonly kind: "ignore";
+      readonly reason: S["Ignore"];
+      readonly commands: ReadonlyArray<S["Command"]>;
+    }
   | { readonly kind: "reject"; readonly reason: S["Reject"] };
 
 /** What `make` takes besides the realm and the initial state. */
@@ -174,7 +182,7 @@ const usage = (code: string, message: string): SorusUsageError =>
 
 const kit = Object.freeze({
   to: (state: Tagged, ...commands: Array<Tagged>) => ({ kind: "to", state, commands }),
-  ignore: (reason: string) => ({ kind: "ignore", reason }),
+  ignore: (reason: string, ...commands: Array<Tagged>) => ({ kind: "ignore", reason, commands }),
   reject: (reason: string) => ({ kind: "reject", reason }),
 });
 
@@ -265,8 +273,15 @@ const programOf = (
     ) as Tagged;
     const where = `${from._tag}.${event._tag}`;
     const cell = (table[from._tag] as Readonly<Record<string, AnyCell>>)[event._tag] as AnyCell;
-    if (cell.kind !== "handle") {
-      return { event, from, step: { kind: cell.kind, reason: cell.reason } as AnyStep };
+    if (cell.kind === "ignore") {
+      return {
+        event,
+        from,
+        step: { kind: "ignore", reason: cell.reason, commands: Object.freeze([]) } as AnyStep,
+      };
+    }
+    if (cell.kind === "reject") {
+      return { event, from, step: { kind: "reject", reason: cell.reason } as AnyStep };
     }
     const handler = (behavior[from._tag] as Readonly<Record<string, Handler>>)[
       event._tag
@@ -275,6 +290,29 @@ const programOf = (
     if (!isPlainObject(outcome)) {
       throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
     }
+    /** Checks and decodes the commands an outcome asks for, against the list its cell declares. */
+    const commandsOf = (
+      asked: ReadonlyArray<unknown>,
+      declared: ReadonlyArray<string>,
+      list: string,
+    ): ReadonlyArray<Tagged> =>
+      Object.freeze(
+        asked.map((command) => {
+          const commandTag = isPlainObject(command) ? command["_tag"] : undefined;
+          if (typeof commandTag !== "string" || !declared.includes(commandTag)) {
+            throw usage(
+              "undeclared-outcome",
+              `the handler of ${where} asked for the command ${JSON.stringify(commandTag)}, which its cell's ${list} does not list`,
+            );
+          }
+          return decodeOrThrow(
+            decoders.command,
+            command,
+            "sorus-machine/command-rejected",
+            `the command ${commandTag} of ${where}`,
+          ) as Tagged;
+        }),
+      );
     if (outcome["kind"] === "ignore" || outcome["kind"] === "reject") {
       const reason = outcome["reason"];
       const declared = outcome["kind"] === "ignore" ? cell.ignore : cell.reject;
@@ -284,7 +322,14 @@ const programOf = (
           `the handler of ${where} returned ${outcome["kind"]}(${JSON.stringify(reason)}), which its cell does not list`,
         );
       }
-      return { event, from, step: { kind: outcome["kind"], reason } as AnyStep };
+      if (outcome["kind"] === "reject") {
+        return { event, from, step: { kind: "reject", reason } as AnyStep };
+      }
+      if (!Array.isArray(outcome["commands"])) {
+        throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
+      }
+      const commands = commandsOf(outcome["commands"], cell.ignoreCommands, "ignoreCommands");
+      return { event, from, step: { kind: "ignore", reason, commands } as AnyStep };
     }
     if (outcome["kind"] !== "to" || !Array.isArray(outcome["commands"])) {
       throw usage("handler-result", `the handler of ${where} returns an outcome its kit built`);
@@ -303,33 +348,20 @@ const programOf = (
       "sorus-machine/state-rejected",
       `the state ${where} moved to`,
     ) as Tagged;
-    const commands = (outcome["commands"] as ReadonlyArray<unknown>).map((command) => {
-      const commandTag = isPlainObject(command) ? command["_tag"] : undefined;
-      if (typeof commandTag !== "string" || !cell.commands.includes(commandTag)) {
-        throw usage(
-          "undeclared-outcome",
-          `the handler of ${where} asked for the command ${JSON.stringify(commandTag)}, which its cell does not list`,
-        );
-      }
-      return decodeOrThrow(
-        decoders.command,
-        command,
-        "sorus-machine/command-rejected",
-        `the command ${commandTag} of ${where}`,
-      ) as Tagged;
-    });
-    return {
-      event,
-      from,
-      step: { kind: "to", state, commands: Object.freeze(commands) } as AnyStep,
-    };
+    const commands = commandsOf(
+      outcome["commands"] as ReadonlyArray<unknown>,
+      cell.commands,
+      "commands",
+    );
+    return { event, from, step: { kind: "to", state, commands } as AnyStep };
   };
   return { spec, waiting: new Set(definition.waiting), step, decodeState };
 };
 
 type AnyCell =
-  | { readonly kind: "ignore" | "reject"; readonly reason: string }
-  | ({ readonly reason?: undefined } & AnyHandle);
+  | { readonly kind: "ignore"; readonly reason: string }
+  | { readonly kind: "reject"; readonly reason: string }
+  | AnyHandle;
 type Handler = (state: Tagged, event: Tagged, kit: unknown) => unknown;
 
 /** The run-time half of an instance, out of reach of its public face. */
@@ -428,22 +460,23 @@ class Core {
             from: from._tag,
             to: state._tag,
           });
-          if (step.commands.length > 0) {
-            if (this.runner === undefined) {
-              throw usage(
-                "no-runner",
-                `${from._tag}.${decoded._tag} asked for ${step.commands.map((command) => command._tag).join(", ")} and no runner is attached`,
-              );
-            }
-            const ids = step.commands.map((command) => {
-              const id = nextCommandId++;
-              this.pending.set(id, command);
-              return id;
-            });
-            outbox = Object.freeze([...held.outbox.filter((id) => this.pending.has(id)), ...ids]);
-          }
         } else {
           last = Object.freeze({ kind: step.kind, event: decoded._tag, reason: step.reason });
+        }
+        const commands = step.kind === "reject" ? [] : step.commands;
+        if (commands.length > 0) {
+          if (this.runner === undefined) {
+            throw usage(
+              "no-runner",
+              `${from._tag}.${decoded._tag} asked for ${commands.map((command) => command._tag).join(", ")} and no runner is attached`,
+            );
+          }
+          const ids = commands.map((command) => {
+            const id = nextCommandId++;
+            this.pending.set(id, command);
+            return id;
+          });
+          outbox = Object.freeze([...held.outbox.filter((id) => this.pending.has(id)), ...ids]);
         }
         const next: Held = Object.freeze({ state, outbox, last });
         this.produced.add(next);

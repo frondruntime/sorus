@@ -83,7 +83,7 @@ Machine.attach(signIn, (command) => {
   if (command._tag === "SendPassword") {
     expectType<Equal<typeof command.password, string>>();
   } else {
-    expectType<Equal<typeof command._tag, "SendCode">>();
+    expectType<Equal<typeof command._tag, "SendCode" | "Release">>();
   }
 });
 export const scoped = Machine.attachScoped(signIn, (command) => Effect.log(command._tag));
@@ -241,3 +241,25 @@ Machine(smallDefinition, {
 });
 
 void definition;
+
+// An ignore carries only the commands its cell lists in ignoreCommands.
+const skipping = Machine.spec({
+  states: { A: {} },
+  events: { Go: {} },
+  commands: { Ping: {}, Pong: {} },
+  ignore: ["skip"],
+});
+const skippingTable = Machine.definition(skipping, {
+  A: { Go: Machine.handle({ ignore: ["skip"], ignoreCommands: ["Ping"] }) },
+});
+export class Skipping extends Machine(skippingTable, {
+  A: {
+    Go: (_state, _event, kit) =>
+      // @ts-expect-error: Pong is not in the cell's ignoreCommands
+      kit.ignore("skip", { _tag: "Pong" }) ?? kit.ignore("skip", { _tag: "Ping" }),
+  },
+}) {}
+const skipStep = Skipping.transition({ _tag: "A" }, { _tag: "Go" });
+if (skipStep.kind === "ignore") {
+  expectType<Equal<(typeof skipStep.commands)[number]["_tag"], "Ping" | "Pong">>();
+}

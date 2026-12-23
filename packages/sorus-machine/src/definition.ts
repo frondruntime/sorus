@@ -2,8 +2,9 @@
  * `Machine.definition`: the table of a machine, a cell for every state and
  * event its spec declares. A cell is data a tool reads without running
  * anything: `Machine.ignore(reason)` skips the event, `Machine.reject(reason)`
- * refuses it, and `Machine.handle({ to, ignore, reject, commands })` runs a
- * handler that may return only the outcomes the cell lists.
+ * refuses it, and `Machine.handle({ to, ignore, reject, commands,
+ * ignoreCommands })` runs a handler that may return only the outcomes the
+ * cell lists.
  */
 
 import { SorusUsageError } from "@frondruntime/sorus";
@@ -36,9 +37,10 @@ export interface HandleCell<
   Ignore extends string,
   Reject extends string,
   Command extends string,
+  IgnoreCommand extends string,
 > {
   readonly kind: "handle";
-  /** The states the handler may move to. */
+  /** The states the handler may move to; empty when it only skips or refuses. */
   readonly to: ReadonlyArray<To>;
   /** The reasons the handler may skip the event for. */
   readonly ignore: ReadonlyArray<Ignore>;
@@ -46,13 +48,24 @@ export interface HandleCell<
   readonly reject: ReadonlyArray<Reject>;
   /** The commands a move may ask the runner for. */
   readonly commands: ReadonlyArray<Command>;
+  /**
+   * The commands a skip may ask the runner for: work the event still calls
+   * for when the state stays, such as releasing what a late reply holds.
+   */
+  readonly ignoreCommands: ReadonlyArray<IgnoreCommand>;
 }
 
 /** Any cell a spec allows. */
 export type Cell<S extends SpecTypes> =
   | IgnoreCell<S["Ignore"]>
   | RejectCell<S["Reject"]>
-  | HandleCell<TagOf<S["State"]>, S["Ignore"], S["Reject"], TagOf<S["Command"]>>;
+  | HandleCell<
+      TagOf<S["State"]>,
+      S["Ignore"],
+      S["Reject"],
+      TagOf<S["Command"]>,
+      TagOf<S["Command"]>
+    >;
 
 /** A cell for every state and every event of a spec. */
 export type Table<S extends SpecTypes> = {
@@ -69,8 +82,9 @@ export interface Definition<S extends SpecTypes, T extends Table<S>> {
   readonly spec: Spec<S>;
   readonly table: T;
   /**
-   * The states some handle cell enters together with commands: a machine in
-   * one waits for a reply to work it asked for. A write of history (an undo,
+   * The states some handle cell enters together with commands (its
+   * `commands`, not its `ignoreCommands`): a machine in one waits for a
+   * reply to work it asked for. A write of history (an undo,
    * a replay) never lands in one, since the work it waits for would not run
    * again.
    */
@@ -98,29 +112,41 @@ export const reject = <const Reason extends string>(reason: Reason): RejectCell<
   Object.freeze({ kind: "reject", reason });
 
 /**
- * A cell whose handler decides. `to` lists the states it may move to, at
- * least one; `ignore` and `reject` the reasons it may skip or refuse the
- * event for; `commands` the commands a move may ask the runner for. The
+ * A cell whose handler decides. `to` lists the states it may move to;
+ * `ignore` and `reject` the reasons it may skip or refuse the event for;
+ * `commands` the commands a move may ask the runner for; `ignoreCommands`
+ * the commands a skip may ask for. A cell lists at least one state in `to`
+ * or one command in `ignoreCommands`: one that does neither never changes
+ * anything a fixed `Machine.ignore` or `Machine.reject` would not. The
  * handler's kit builds only these. The lists are inferred from the call
  * alone, never from the table around it, so an omitted list stays empty.
  */
 export const handle = <
-  const To extends string,
+  const To extends string = never,
   const Ignore extends string = never,
   const Reject extends string = never,
   const Command extends string = never,
+  const IgnoreCommand extends string = never,
 >(cell: {
-  readonly to: ReadonlyArray<To>;
+  readonly to?: ReadonlyArray<To>;
   readonly ignore?: ReadonlyArray<Ignore>;
   readonly reject?: ReadonlyArray<Reject>;
   readonly commands?: ReadonlyArray<Command>;
-}): HandleCell<NoInfer<To>, NoInfer<Ignore>, NoInfer<Reject>, NoInfer<Command>> =>
+  readonly ignoreCommands?: ReadonlyArray<IgnoreCommand>;
+}): HandleCell<
+  NoInfer<To>,
+  NoInfer<Ignore>,
+  NoInfer<Reject>,
+  NoInfer<Command>,
+  NoInfer<IgnoreCommand>
+> =>
   Object.freeze({
     kind: "handle",
-    to: Object.freeze([...cell.to]),
+    to: Object.freeze([...(cell.to ?? [])]),
     ignore: Object.freeze([...(cell.ignore ?? [])]),
     reject: Object.freeze([...(cell.reject ?? [])]),
     commands: Object.freeze([...(cell.commands ?? [])]),
+    ignoreCommands: Object.freeze([...(cell.ignoreCommands ?? [])]),
   });
 
 const isPlainObject = (value: unknown): value is Readonly<Record<string, unknown>> => {
@@ -183,21 +209,34 @@ const checkCell = (where: string, cell: unknown, spec: Spec): void => {
     );
   }
   if (
-    Object.keys(cell).some((key) => !["kind", "to", "ignore", "reject", "commands"].includes(key))
+    Object.keys(cell).some(
+      (key) => !["kind", "to", "ignore", "reject", "commands", "ignoreCommands"].includes(key),
+    )
   ) {
     throw tableError(
-      `takes a handle cell of kind, to, ignore, reject, and commands alone at ${where}`,
+      `takes a handle cell of kind, to, ignore, reject, commands, and ignoreCommands alone at ${where}`,
     );
   }
   checkList(where, "to", cell["to"], spec.stateTags, "states");
-  if ((cell["to"] as ReadonlyArray<string>).length === 0) {
-    throw tableError(
-      `takes at least one state in ${where}.to; a cell that never moves is Machine.ignore or Machine.reject`,
-    );
-  }
   checkList(where, "ignore", cell["ignore"], spec.ignore, "ignore");
   checkList(where, "reject", cell["reject"], spec.reject, "reject");
   checkList(where, "commands", cell["commands"], spec.commandTags, "commands");
+  checkList(where, "ignoreCommands", cell["ignoreCommands"], spec.commandTags, "commands");
+  const to = cell["to"] as ReadonlyArray<string>;
+  const ignoreCommands = cell["ignoreCommands"] as ReadonlyArray<string>;
+  if (to.length === 0 && ignoreCommands.length === 0) {
+    throw tableError(
+      `takes at ${where} a state in to or a command in ignoreCommands; a cell with neither is Machine.ignore or Machine.reject`,
+    );
+  }
+  if (to.length === 0 && (cell["commands"] as ReadonlyArray<string>).length > 0) {
+    throw tableError(
+      `takes commands at ${where} only with a state in to; a skip asks through ignoreCommands`,
+    );
+  }
+  if (ignoreCommands.length > 0 && (cell["ignore"] as ReadonlyArray<string>).length === 0) {
+    throw tableError(`takes ignoreCommands at ${where} only with a reason in ignore`);
+  }
 };
 
 /**
@@ -249,7 +288,7 @@ export const definition = <S extends SpecTypes, const T extends Table<S>>(
       checkCell(where, cell, runtimeSpec);
       const checked = cell as Readonly<Record<string, unknown>>;
       if (checked["kind"] === "handle") {
-        const handled = checked as unknown as HandleCell<string, string, string, string>;
+        const handled = checked as unknown as HandleCell<string, string, string, string, string>;
         rowCopy[event] = handle(handled);
         if (handled.commands.length > 0) {
           for (const to of handled.to) {

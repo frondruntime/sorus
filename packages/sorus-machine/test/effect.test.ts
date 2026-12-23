@@ -3,7 +3,7 @@ import { Realm, type SorusUsageError } from "@frondruntime/sorus";
 import { testRealm } from "@frondruntime/sorus/testing";
 import { Cause, Deferred, Effect, Exit, Scope } from "effect";
 import { Machine } from "../src/index.ts";
-import { SignIn } from "./signin.ts";
+import { opOf, SignIn } from "./signin.ts";
 
 type Command = Parameters<Parameters<typeof Machine.attach<SignIn>>[1]>[0];
 
@@ -21,7 +21,7 @@ describe("Machine.attachScoped", () => {
           yield* Machine.attachScoped(signIn, (command: Command) =>
             Effect.gen(function* () {
               ran.push(command._tag);
-              signIn.send({ _tag: "Accepted", op: command.op });
+              signIn.send({ _tag: "Accepted", op: opOf(command) });
               yield* Deferred.succeed(done, undefined);
             }),
           );
@@ -66,9 +66,9 @@ describe("Machine.attachScoped", () => {
         Effect.gen(function* () {
           const second = yield* Deferred.make<void>();
           yield* Machine.attachScoped(signIn, (command: Command) =>
-            command.op === "op-1"
+            opOf(command) === "op-1"
               ? Effect.die("boom")
-              : Effect.sync(() => ran.push(command.op)).pipe(
+              : Effect.sync(() => ran.push(opOf(command))).pipe(
                   Effect.andThen(Deferred.succeed(second, undefined)),
                 ),
           );

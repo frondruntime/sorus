@@ -1,7 +1,8 @@
 /**
  * The sign-in machine the tests share: a password step, an optional code
  * step, and replies tagged by the operation that asked for them, so a late
- * reply to an earlier attempt is ignored.
+ * reply to an earlier attempt is ignored. A late acceptance that opened a
+ * session is still ignored, and asks for that session's release.
  */
 
 import { Schema } from "effect";
@@ -19,13 +20,14 @@ export const spec = Machine.spec({
     Submit: { op: Schema.String, email: Schema.String, password: Schema.String },
     Verify: { op: Schema.String, code: Schema.String },
     CodeRequired: { op: Schema.String, id: Schema.String },
-    Accepted: { op: Schema.String },
+    Accepted: { op: Schema.String, session: Schema.optional(Schema.String) },
     Failed: { op: Schema.String, error: Schema.String },
     Restart: {},
   },
   commands: {
     SendPassword: { op: Schema.String, email: Schema.String, password: Schema.String },
     SendCode: { op: Schema.String, id: Schema.String, code: Schema.String },
+    Release: { session: Schema.String },
   },
   reject: ["busy", "inactive"],
   ignore: ["stale", "late", "settled"],
@@ -46,7 +48,7 @@ export const definition = Machine.definition(spec, {
     Submit: Machine.reject("busy"),
     Verify: Machine.reject("inactive"),
     CodeRequired: Machine.handle({ to: ["Challenge"], ignore: ["stale"] }),
-    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"] }),
+    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"], ignoreCommands: ["Release"] }),
     Failed: Machine.handle({ to: ["Collecting"], ignore: ["stale"] }),
     Restart: Machine.handle({ to: ["Collecting"] }),
   },
@@ -62,7 +64,7 @@ export const definition = Machine.definition(spec, {
     Submit: Machine.reject("busy"),
     Verify: Machine.reject("busy"),
     CodeRequired: Machine.ignore("late"),
-    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"] }),
+    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"], ignoreCommands: ["Release"] }),
     Failed: reply,
     Restart: Machine.handle({ to: ["Collecting"] }),
   },
@@ -88,7 +90,11 @@ export class SignIn extends Machine(definition, {
     CodeRequired: (state, event, kit) =>
       event.op === state.op ? kit.to({ _tag: "Challenge", id: event.id }) : kit.ignore("stale"),
     Accepted: (state, event, kit) =>
-      event.op === state.op ? kit.to({ _tag: "SignedIn" }) : kit.ignore("stale"),
+      event.op === state.op
+        ? kit.to({ _tag: "SignedIn" })
+        : event.session === undefined
+          ? kit.ignore("stale")
+          : kit.ignore("stale", { _tag: "Release", session: event.session }),
     Failed: (state, event, kit) =>
       event.op === state.op
         ? kit.to({ _tag: "Collecting", error: event.error })
@@ -105,7 +111,11 @@ export class SignIn extends Machine(definition, {
   },
   Verifying: {
     Accepted: (state, event, kit) =>
-      event.op === state.op ? kit.to({ _tag: "SignedIn" }) : kit.ignore("stale"),
+      event.op === state.op
+        ? kit.to({ _tag: "SignedIn" })
+        : event.session === undefined
+          ? kit.ignore("stale")
+          : kit.ignore("stale", { _tag: "Release", session: event.session }),
     Failed: (state, event, kit) =>
       event.op === state.op
         ? kit.to({ _tag: "Challenge", id: state.id, error: event.error })
@@ -116,3 +126,10 @@ export class SignIn extends Machine(definition, {
     Restart: (_state, _event, kit) => kit.to({ _tag: "Collecting" }),
   },
 }) {}
+
+/** The operation a command belongs to, or its session for a release. */
+export const opOf = (command: {
+  readonly _tag: string;
+  readonly op?: string;
+  readonly session?: string;
+}): string => command.op ?? command.session ?? command._tag;

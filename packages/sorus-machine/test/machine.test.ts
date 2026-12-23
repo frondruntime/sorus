@@ -13,7 +13,7 @@ import { testRealm } from "@frondruntime/sorus/testing";
 import { Schema } from "effect";
 import { Box as SchemaBox } from "../../sorus-effect/src/index.ts";
 import { Machine } from "../src/index.ts";
-import { definition, SignIn, spec } from "./signin.ts";
+import { definition, opOf, SignIn, spec } from "./signin.ts";
 
 type Command =
   ReturnType<typeof SignIn.transition> extends infer S
@@ -110,6 +110,63 @@ describe("a machine alone", () => {
     expect(signIn.peek()).toEqual({ _tag: "Submitting", op: "op-2" });
   });
 
+  test("an ignore may ask for commands: the state stays, $last says ignore, the runner gets them", () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Submitting", op: "op-2" });
+    const delivered: Array<unknown> = [];
+    const detach = Machine.attach(signIn, (command) => delivered.push(command));
+    signIn.send({ _tag: "Accepted", op: "op-1", session: "s-1" });
+    expect(signIn.peek()).toEqual({ _tag: "Submitting", op: "op-2" });
+    expect(Source.peek(signIn.$last)).toEqual({
+      kind: "ignore",
+      event: "Accepted",
+      reason: "stale",
+    });
+    expect(delivered).toEqual([{ _tag: "Release", session: "s-1" }]);
+    expect(
+      SignIn.transition(
+        { _tag: "Submitting", op: "op-2" },
+        { _tag: "Accepted", op: "op-1", session: "s-1" },
+      ),
+    ).toEqual({ kind: "ignore", reason: "stale", commands: [{ _tag: "Release", session: "s-1" }] });
+    detach();
+  });
+
+  test("an ignore with commands and no runner throws no-runner and changes nothing", () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Submitting", op: "op-2" });
+    expect(codeOf(() => signIn.send({ _tag: "Accepted", op: "op-1", session: "s-1" }))).toBe(
+      "sorus-machine/no-runner",
+    );
+    expect(Source.peek(signIn.$last)).toBeUndefined();
+    signIn.send({ _tag: "Accepted", op: "op-1" });
+    expect(Source.peek(signIn.$last)).toEqual({
+      kind: "ignore",
+      event: "Accepted",
+      reason: "stale",
+    });
+  });
+
+  test("an ignore's command outside its cell's ignoreCommands is refused", () => {
+    using realm = testRealm();
+    const small = Machine.spec({
+      states: { A: {} },
+      events: { Go: {} },
+      commands: { Ping: {}, Pong: {} },
+      ignore: ["skip"],
+    });
+    const table = Machine.definition(small, {
+      A: { Go: Machine.handle({ ignore: ["skip"], ignoreCommands: ["Ping"] }) },
+    });
+    class Odd extends Machine(table, {
+      A: { Go: (_state, _event, kit) => kit.ignore("skip", { _tag: "Pong" } as never) },
+    }) {}
+    const odd = Odd.make(realm, { _tag: "A" });
+    const detach = Machine.attach(odd, () => {});
+    expect(codeOf(() => odd.send({ _tag: "Go" }))).toBe("sorus-machine/undeclared-outcome");
+    detach();
+  });
+
   test("$last is undefined before the first send, and $state is tracked", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Submitting", op: "op-1" });
@@ -137,6 +194,7 @@ describe("a machine alone", () => {
     expect(SignIn.transition({ _tag: "Collecting" }, { _tag: "Restart" })).toEqual({
       kind: "ignore",
       reason: "settled",
+      commands: [],
     });
   });
 
@@ -304,6 +362,36 @@ describe("the table is checked when it is built", () => {
         }),
       ),
     ).toBe("sorus-machine/table");
+    const withCommands = Machine.spec({
+      states: { A: {} },
+      events: { Go: {} },
+      commands: { Ping: {} },
+      ignore: ["skip"],
+    });
+    for (const cell of [
+      { kind: "handle", to: [], ignore: ["skip"], reject: [], commands: [], ignoreCommands: [] },
+      {
+        kind: "handle",
+        to: [],
+        ignore: ["skip"],
+        reject: [],
+        commands: ["Ping"],
+        ignoreCommands: ["Ping"],
+      },
+      { kind: "handle", to: ["A"], ignore: [], reject: [], commands: [], ignoreCommands: ["Ping"] },
+      {
+        kind: "handle",
+        to: ["A"],
+        ignore: ["skip"],
+        reject: [],
+        commands: [],
+        ignoreCommands: ["Pong"],
+      },
+    ]) {
+      expect(codeOf(() => Machine.definition(withCommands, { A: { Go: cell } } as never))).toBe(
+        "sorus-machine/table",
+      );
+    }
     const tinyDefinition = Machine.definition(tiny, {
       A: { Go: Machine.handle({ to: ["B"] }) },
       B: { Go: Machine.handle({ to: ["A"] }) },
@@ -466,7 +554,7 @@ describe("against the rest of Sorus", () => {
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const detach = Machine.attach(signIn, (command) => {
       if (command._tag === "SendPassword") {
-        signIn.send({ _tag: "Accepted", op: command.op });
+        signIn.send({ _tag: "Accepted", op: opOf(command) });
       }
     });
     signIn.send(submit);
@@ -569,8 +657,8 @@ describe("the runner", () => {
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const delivered: Array<string> = [];
     const detach = Machine.attach(signIn, (command) => {
-      delivered.push(command.op);
-      if (command.op === "op-1") {
+      delivered.push(opOf(command));
+      if (opOf(command) === "op-1") {
         throw new Error("network");
       }
     });
@@ -586,7 +674,7 @@ describe("the runner", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const delivered: Array<string> = [];
-    const detach = Machine.attach(signIn, (command) => delivered.push(command.op));
+    const detach = Machine.attach(signIn, (command) => delivered.push(opOf(command)));
     Realm.update(realm, () => {
       signIn.send(submit);
       signIn.send({ _tag: "Restart" });
@@ -602,7 +690,7 @@ describe("the runner", () => {
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const delivered: Array<string> = [];
     const detach = Machine.attach(signIn, (command) => {
-      delivered.push(command.op);
+      delivered.push(opOf(command));
       detach();
     });
     Realm.update(realm, () => {
@@ -614,7 +702,7 @@ describe("the runner", () => {
     expect(usageCodes(errors)).toEqual(["sorus-machine/command-dropped"]);
     // A runner attached later does not receive the dropped command.
     const late: Array<string> = [];
-    const second = Machine.attach(signIn, (command) => late.push(command.op));
+    const second = Machine.attach(signIn, (command) => late.push(opOf(command)));
     signIn.send({ _tag: "Restart" });
     expect(late).toEqual([]);
     second();
