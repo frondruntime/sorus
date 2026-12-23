@@ -8,6 +8,8 @@
   "excludeFolders": ["sorus-bench", "test", "src", "unpublished"],
   "excludeFiles": ["CHANGELOG.md", "changelog.md", "AGENTS.md", "CLAUDE.md", "LICENSE.md"],
   "rules": [
+    "Declare state with Box.make(realm, value) or a model: class Todo extends Model.Class { readonly $done = Box.make(this.realm, false) }, made with new Todo(realm). No decorators, makeObservable or plain fields that change.",
+    "With Effect, a checked model is class Todo extends Model.Schema<Todo>(\"Todo\")({ id: Schema.String, $done: Model.boxField(Schema.Boolean) }) {}, made with Model.decode; import it from @frondruntime/sorus-effect.",
     "A name that starts with $ is observable (a box, computed value, atom or collection); everything else is plain readonly data.",
     "Read observables only with the read a place hands out (Computed.make, Realm.watch, Realm.autorun, Realm.update, Realm.untracked, useSelect); outside them use Source.peek or Realm.untracked.",
     "Write only inside Realm.update(realm, (read, write) => ...): write($box, value), write.modify for arrays and plain objects, write.upsert/remove/replaceAll for collections.",

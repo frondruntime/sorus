@@ -112,8 +112,8 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
    no `read` to call; a method that takes `read` is not cached. A replaced
    row's computed values need no disposal.
 6. **A model is a class with `$` fields, and writes through its methods.**
-   - Without Effect, it extends `Model`:
-     `class Todo extends Model { readonly $done = Box.make(this.realm, false) }`,
+   - Without Effect, it extends `Model.Class`:
+     `class Todo extends Model.Class { readonly $done = Box.make(this.realm, false) }`,
      made with `new Todo(realm)`. `Model` holds the realm, so field
      initializers read `this.realm`, and it marks instances, so a draft leaves
      them read-only.
