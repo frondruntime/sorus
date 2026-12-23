@@ -277,3 +277,18 @@ const skipStep = Skipping.transition({ _tag: "A" }, { _tag: "Go" });
 if (skipStep.kind === "ignore") {
   expectType<Equal<(typeof skipStep.commands)[number]["_tag"], "Ping" | "Pong">>();
 }
+
+// The spec's schemas name their encoded side, field transformations included.
+const counted = Machine.spec({
+  states: { Counted: { count: Schema.NumberFromString } },
+  events: { Bump: {} },
+});
+export const encodedCount: string = Schema.encodeSync(counted.State)({
+  _tag: "Counted",
+  count: 1,
+}).count;
+// @ts-expect-error: the encoded count is a string, not a number
+export const encodedAsNumber: number = Schema.encodeSync(counted.State)({
+  _tag: "Counted",
+  count: 1,
+}).count;

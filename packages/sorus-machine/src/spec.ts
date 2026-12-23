@@ -31,6 +31,11 @@ export type UnionOf<ByTag extends FieldsByTag> = {
     : never;
 }[keyof ByTag & string];
 
+/** The union of every tag's encoded value in `ByTag`: what the union's schema encodes to. */
+export type EncodedUnionOf<ByTag extends FieldsByTag> = {
+  readonly [Tag in keyof ByTag & string]: Schema.TaggedStruct<Tag, ByTag[Tag]>["Encoded"];
+}[keyof ByTag & string];
+
 /** What `Machine.spec` takes. */
 export interface SpecInput<
   States extends FieldsByTag,
@@ -72,10 +77,14 @@ type Decode = (input: unknown) => Result.Result<unknown, Schema.SchemaError>;
  */
 export interface Spec<Types extends SpecTypes = SpecTypes> {
   readonly [specTypes]: Types;
-  /** The union of the states, for encoding a state elsewhere, such as in storage. */
-  readonly State: Schema.Codec<Types["State"]>;
-  readonly Event: Schema.Codec<Types["Event"]>;
-  readonly Command: Schema.Codec<Types["Command"]>;
+  /**
+   * The union of the states, for encoding a state elsewhere, such as in
+   * storage. Its encoded side is `unknown` here; the spec `Machine.spec`
+   * returns names it, field transformations included.
+   */
+  readonly State: Schema.Codec<Types["State"], unknown>;
+  readonly Event: Schema.Codec<Types["Event"], unknown>;
+  readonly Command: Schema.Codec<Types["Command"], unknown>;
   readonly stateTags: ReadonlyArray<Types["State"]["_tag"]>;
   readonly eventTags: ReadonlyArray<Types["Event"]["_tag"]>;
   readonly commandTags: ReadonlyArray<Types["Command"]["_tag"]>;
@@ -96,7 +105,11 @@ export type SpecOf<
   readonly Command: UnionOf<Commands>;
   readonly Reject: Reject;
   readonly Ignore: Ignore;
-}>;
+}> & {
+  readonly State: Schema.Codec<UnionOf<States>, EncodedUnionOf<States>>;
+  readonly Event: Schema.Codec<UnionOf<Events>, EncodedUnionOf<Events>>;
+  readonly Command: Schema.Codec<UnionOf<Commands>, EncodedUnionOf<Commands>>;
+};
 
 /** What a spec keeps for the run time, beside what it shows. */
 interface Decoders {
@@ -267,12 +280,17 @@ export const decodeOrThrow = (
   return freezeDeep(result.success);
 };
 
+/** Values `freezeDeep` froze to the bottom; a frozen parent alone says nothing of its children. */
+const deepFrozen = new WeakSet<object>();
+
 /** Freezes a decoded value and every plain object and array inside it, so a stored state cannot change under its box. */
 const freezeDeep = (value: unknown): unknown => {
-  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
+  if (typeof value !== "object" || value === null || deepFrozen.has(value)) return value;
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null)
     return value;
+  // Marked before the walk, so a cycle ends.
+  deepFrozen.add(value);
   for (const key of Object.keys(value)) freezeDeep((value as Record<string, unknown>)[key]);
-  return Object.freeze(value);
+  return Object.isFrozen(value) ? value : Object.freeze(value);
 };

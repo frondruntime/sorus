@@ -34,6 +34,7 @@ export type {
 } from "./machine.ts";
 export { Machine } from "./module.ts";
 export type {
+  EncodedUnionOf,
   Fields,
   FieldsByTag,
   Spec,

@@ -224,8 +224,11 @@ export const step = SignIn.transition(
   `Machine.attach`. A command not yet delivered when its runner detaches
   stays pending, and the next runner receives it when it attaches, in
   order, so a state waiting on it still gets its reply. A pending command
-  whose move history took back (an undo of the send) is not delivered.
-  `Realm.dispose` discards the pending commands. A command can arrive
+  whose move history took back (an undo of the send, including one an
+  earlier `Realm.onUpdate` listener makes before delivery) is not
+  delivered. A command of an update that rolled back is forgotten at the
+  machine's next send, attach, or delivery, or at `Realm.dispose`, which
+  discards the pending commands; until then the machine holds its value. A command can arrive
   after the state moved on; the table skips its late reply the way it
   skips any stale one.
 - A reply from an earlier attempt carries the attempt it answers, and the

@@ -105,8 +105,11 @@ realm, for tests and tools.
   `Machine.attach`. A command not yet delivered when its runner detaches
   stays pending, and the next runner receives it when it attaches, in
   order, so a state waiting on it still gets its reply. A pending command
-  whose move history took back (an undo of the send) is not delivered.
-  `Realm.dispose` discards the pending commands. A command can arrive
+  whose move history took back (an undo of the send, including one an
+  earlier `Realm.onUpdate` listener makes before delivery) is not
+  delivered. A command of an update that rolled back is forgotten at the
+  machine's next send, attach, or delivery, or at `Realm.dispose`, which
+  discards the pending commands; until then the machine holds its value. A command can arrive
   after the state moved on; the table skips its late reply the way it
   skips any stale one.
 - A reply from an earlier attempt carries the attempt it answers, and the
@@ -164,8 +167,9 @@ interrupts the commands still running; so does `Realm.dispose`. An
 interrupted command sends nothing, so its state stays waiting until the
 application sends the reply or a `Restart` its table declares. A runner
 already attached fails the effect with the defect
-`sorus-machine/runner-attached`, and a runner without `run` and `onCrash`
-with `sorus-machine/runner`.
+`sorus-machine/runner-attached`, a runner without `run` and `onCrash`
+with `sorus-machine/runner`, and a scope already closed with
+`sorus-machine/scope-closed`, before it takes a pending command.
 
 <!-- region machines.ts#scoped -->
 

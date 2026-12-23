@@ -40,8 +40,9 @@ interrupts the commands still running; so does `Realm.dispose`. An
 interrupted command sends nothing, so its state stays waiting until the
 application sends the reply or a `Restart` its table declares. A runner
 already attached fails the effect with the defect
-`sorus-machine/runner-attached`, and a runner without `run` and `onCrash`
-with `sorus-machine/runner`.
+`sorus-machine/runner-attached`, a runner without `run` and `onCrash`
+with `sorus-machine/runner`, and a scope already closed with
+`sorus-machine/scope-closed`, before it takes a pending command.
 
 ```ts
 import { Machine } from "@frondruntime/sorus-machine";

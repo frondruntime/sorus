@@ -731,6 +731,76 @@ describe("the runner", () => {
     detach();
   });
 
+  test("a command an earlier listener reverted before delivery is not delivered", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const stop = Realm.onUpdate(realm, (record) => {
+      stop();
+      Realm.update(realm, (_read, write) => write.revert(record));
+    });
+    const delivered: Array<string> = [];
+    const detach = Machine.attach(signIn, (command) => delivered.push(opOf(command)));
+    signIn.send(submit);
+    expect(signIn.peek()).toEqual({ _tag: "Collecting" });
+    expect(delivered).toEqual([]);
+    expect(coreOf(signIn, "test").pending.size).toBe(0);
+    detach();
+  });
+
+  test("a value frozen at the top but not below is frozen to the bottom", () => {
+    const bag = Machine.spec({
+      states: { Holding: { payload: Schema.Unknown } },
+      events: { Touch: {} },
+      ignore: ["untouched"],
+    });
+    class Bag extends Machine(
+      Machine.definition(bag, { Holding: { Touch: Machine.ignore("untouched") } }),
+      {},
+    ) {}
+    const realm = Realm.make();
+    using _realm = realm;
+    const inner = { level: 1 };
+    const bagged = Bag.make(realm, { _tag: "Holding", payload: Object.freeze({ inner }) });
+    expect(Object.isFrozen(inner)).toBe(true);
+    expect(bagged.peek()).toEqual({ _tag: "Holding", payload: { inner: { level: 1 } } });
+  });
+
+  test("a kept command survives later sends in other updates", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const detach = Machine.attach(signIn, () => detach());
+    Realm.update(realm, () => {
+      signIn.send(submit);
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-2" });
+    });
+    signIn.send({ _tag: "Restart" });
+    signIn.send({ _tag: "Restart" });
+    const late: Array<string> = [];
+    const second = Machine.attach(signIn, (command) => late.push(opOf(command)));
+    expect(late).toEqual(["op-2"]);
+    second();
+  });
+
+  test("the next send forgets the payload of an update that rolled back", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const detach = Machine.attach(signIn, () => undefined);
+    expect(() =>
+      Realm.update(realm, () => {
+        signIn.send(submit);
+        throw new Error("roll back");
+      }),
+    ).toThrow("roll back");
+    expect(coreOf(signIn, "test").pending.size).toBe(1);
+    signIn.send({ _tag: "Restart" });
+    expect(coreOf(signIn, "test").pending.size).toBe(0);
+    detach();
+  });
+
   test("Realm.dispose discards the commands no runner took", () => {
     const realm = Realm.make();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });

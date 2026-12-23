@@ -459,6 +459,10 @@ class Core {
       this.sending = true;
       try {
         const held = read(this.box);
+        // A pending id the box does not hold came from an update that rolled back: no record reports it.
+        if (this.pending.size > 0) {
+          this.prune(held.outbox);
+        }
         const { event: decoded, from, step } = this.program.step(held.state, event);
         let state = held.state;
         let outbox = held.outbox;
@@ -524,6 +528,11 @@ class Core {
       if (runner === undefined) {
         break;
       }
+      // A listener before this one may have undone the update: deliver only what the box holds now.
+      if (!peek(this.box).outbox.includes(id)) {
+        this.pending.delete(id);
+        continue;
+      }
       this.pending.delete(id);
       try {
         runner(command);
@@ -533,11 +542,15 @@ class Core {
     }
     // An id the box does not hold now came from an update that rolled back.
     if (this.pending.size > 0) {
-      const now = new Set(peek(this.box).outbox);
-      for (const id of [...this.pending.keys()]) {
-        if (!now.has(id)) {
-          this.pending.delete(id);
-        }
+      this.prune(peek(this.box).outbox);
+    }
+  }
+
+  /** Forgets the pending commands whose ids `outbox` does not hold. */
+  prune(outbox: ReadonlyArray<number>): void {
+    for (const id of [...this.pending.keys()]) {
+      if (!outbox.includes(id)) {
+        this.pending.delete(id);
       }
     }
   }

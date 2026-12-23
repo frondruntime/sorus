@@ -1803,7 +1803,10 @@ there too.
     - **A command is not lost by a detach.** A command not yet delivered
       when its runner detaches stays pending and goes to the next runner
       at attach, in order; `Realm.dispose` discards it, and one whose move
-      history took back is forgotten. Dropping it, the first build, left
+      history took back is forgotten, checked against the box before each
+      call. One of an update that rolled back is forgotten at the next
+      send, attach, or delivery: a rollback writes no record, and a hook
+      on it would sit on `Realm.update`'s path (test 6). Dropping it, the first build, left
       a state waiting for a reply no one would send, reported only to
       `onError` (test 1: a waiting state must reach its reply). A late
       delivery after the state moved on is skipped by the table like any
@@ -1822,11 +1825,17 @@ there too.
       command sends, so a crash does not leave the state waiting (test 1);
       a throw in it goes to `onError`. Running commands are interrupted
       when the scope closes or the realm is disposed, and an interrupted
-      one sends nothing (test 4, ruling 49). The bare `Machine.attach`
+      one sends nothing (test 4, ruling 49). A scope already closed fails
+      with `sorus-machine/scope-closed` before it takes a pending command,
+      which the closed scope would otherwise interrupt at once (test 1). The bare `Machine.attach`
       keeps a plain callback: a synchronous runner's throw is reported and
       the docs say the runner sends its own failure event; a required
       `onCrash` there was the alternative, rejected as a second way to say
       what the runner's own code says (test 5).
+    - **Encoded types.** The spec's `State`, `Event`, and `Command` name
+      their encoded side, so a field such as `Schema.NumberFromString`
+      encodes to its string; typing them as their decoded side alone let
+      an encode compile against the wrong type (test 3).
     - **Limit.** `read.snapshot` and `write.restore` throw
       `sorus/snapshot-not-state` for a machine: its box holds more than its
       state. `machine.peek()` passed to `make` restores one (test 3).

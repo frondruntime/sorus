@@ -136,6 +136,30 @@ describe("Machine.attachScoped", () => {
     expect(Machine.attached(signIn)).toBe(false);
   });
 
+  test("a closed scope fails with sorus-machine/scope-closed and keeps the pending command", async () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const detach = Machine.attach(signIn, () => detach());
+    Realm.update(realm, () => {
+      signIn.send(submit);
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-2" });
+    });
+    const scope = Scope.makeUnsafe();
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+    const exit = await Effect.runPromiseExit(
+      Machine.attachScoped(signIn, { run: () => Effect.void, onCrash: () => undefined }).pipe(
+        Scope.provide(scope),
+      ),
+    );
+    if (!Exit.isFailure(exit)) throw new Error("expected a failure");
+    expect((Cause.squash(exit.cause) as SorusUsageError).code).toBe("sorus-machine/scope-closed");
+    const late: Array<string> = [];
+    const second = Machine.attach(signIn, (command) => late.push(opOf(command)));
+    expect(late).toEqual(["op-2"]);
+    second();
+  });
+
   test("a command a detached runner left reaches the scoped runner attached next", async () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });

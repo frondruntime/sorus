@@ -54,6 +54,11 @@ export const attachScoped = <
         usage("runner", "Machine.attachScoped takes a runner of run and onCrash"),
       );
     }
+    // A closed scope would detach at once and interrupt every fork, losing the commands pending now.
+    const scope = yield* Effect.scope;
+    if (scope.state._tag === "Closed") {
+      return yield* Effect.die(usage("scope-closed", "Machine.attachScoped runs in an open scope"));
+    }
     // The fibers close after the runner detaches: the scope releases in reverse.
     const fibers = yield* FiberSet.make<void, never>();
     const fork = yield* FiberSet.runtime(fibers)<R>();

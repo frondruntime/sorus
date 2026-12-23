@@ -1963,8 +1963,12 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   and appended to the box's `outbox`. The attached runner's
   `Realm.onUpdate` listener reads the `outbox` the update landed with and
   calls the runner once per pending id, in order, outside the update; a
-  throw goes to `onError` and the next command runs. An id the box no
-  longer holds came from an update that rolled back, and is forgotten.
+  throw goes to `onError` and the next command runs. Before each call the
+  listener checks that the box still holds the id, since an earlier
+  listener may have undone the update. An id the box no longer holds came
+  from an update that rolled back, and is forgotten at the next delivery,
+  send, or attach: a rollback writes no record, so nothing reports it
+  sooner, and the map holds its command until then.
   With no runner attached, delivery stops and the ids stay pending; the
   next `attach` delivers them, in order, so a detach in the middle of a
   delivery loses nothing. `Realm.dispose` clears the map. A throwing
