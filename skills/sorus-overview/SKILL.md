@@ -119,7 +119,7 @@ Open a file under `references/` when its condition holds.
 - `sorus-state`: declaring, writing, or reacting to state: boxes, computed values, models, collections, views, watches, and autoruns.
 - `sorus-react-components`: a React component that shows or changes state.
 - `sorus-with-effect`: a value checked by Effect Schema, decoded from the wire, or run by an Effect program.
-- `sorus-stages-and-live-data`: writes that wait for asynchronous work or show optimistically, and state from a request or a socket.
+- `sorus-stages-and-live-data`: writes that wait for asynchronous work or show optimistically, state from a request or a socket, and recipes for server data, services, and third-party clients.
 - `sorus-saving-and-history`: saving and restoring state, undo, redo, or a log of every write.
 - `sorus-forms`: a form: fields, validation, issue codes, and submit, with `@frondruntime/sorus-form`.
 - `sorus-testing-and-errors`: a test of code on Sorus, or an error to trace.

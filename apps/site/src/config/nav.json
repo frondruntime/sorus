@@ -58,6 +58,10 @@
           "slug": "guides/async-state"
         },
         {
+          "label": "Recipes",
+          "slug": "guides/recipes"
+        },
+        {
           "label": "Lifecycles",
           "slug": "state/lifecycles"
         }

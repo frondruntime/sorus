@@ -75,7 +75,7 @@ export const skills: ReadonlyArray<Skill> = [
       },
       {
         skill: "sorus-stages-and-live-data",
-        when: "writes that wait for asynchronous work or show optimistically, and state from a request or a socket",
+        when: "writes that wait for asynchronous work or show optimistically, state from a request or a socket, and recipes for server data, services, and third-party clients",
       },
       {
         skill: "sorus-saving-and-history",
@@ -198,7 +198,7 @@ export const skills: ReadonlyArray<Skill> = [
     name: "sorus-react-components",
     title: "Sorus in React components",
     description:
-      "Use when a React component shows or changes Sorus state: useValue, useValues, useSelect, useRealm, RealmProvider, reads in event handlers, rerendering less. For the model behind the component use sorus-state; for component tests use sorus-testing-and-errors.",
+      "Use when a React component shows or changes Sorus state: useValue, useValues, useSelect, useRealm, RealmProvider, reads in event handlers, rerendering less. For the model behind the component use sorus-state; to test that model without rendering use sorus-testing-and-errors.",
     claim:
       "Shows state in React and changes it from handlers, through `@frondruntime/sorus-react`.",
     hub: [
@@ -309,6 +309,7 @@ export const skills: ReadonlyArray<Skill> = [
       { file: "lifecycles.md", page: "state/lifecycles.md" },
       { file: "live-data.md", page: "guides/live-data.md" },
       { file: "async-state.md", page: "guides/async-state.md" },
+      { file: "recipes.md", page: "guides/recipes.md" },
     ],
     neighbors: [
       {
