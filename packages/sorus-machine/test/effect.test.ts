@@ -18,13 +18,15 @@ describe("Machine.attachScoped", () => {
       Effect.scoped(
         Effect.gen(function* () {
           const done = yield* Deferred.make<void>();
-          yield* Machine.attachScoped(signIn, (command: Command) =>
-            Effect.gen(function* () {
-              ran.push(command._tag);
-              signIn.send({ _tag: "Accepted", op: opOf(command) });
-              yield* Deferred.succeed(done, undefined);
-            }),
-          );
+          yield* Machine.attachScoped(signIn, {
+            run: (command: Command) =>
+              Effect.gen(function* () {
+                ran.push(command._tag);
+                signIn.send({ _tag: "Accepted", op: opOf(command) });
+                yield* Deferred.succeed(done, undefined);
+              }),
+            onCrash: () => undefined,
+          });
           expect(Machine.attached(signIn)).toBe(true);
           signIn.send(submit);
           yield* Deferred.await(done);
@@ -42,40 +44,113 @@ describe("Machine.attachScoped", () => {
     const scope = Effect.runSync(Scope.make());
     let interrupted = false;
     const started = Effect.runSync(Deferred.make<void>());
+    let crashes = 0;
     await Effect.runPromise(
-      Machine.attachScoped(signIn, () =>
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Effect.never),
-          Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
-        ),
-      ).pipe(Scope.provide(scope)),
+      Machine.attachScoped(signIn, {
+        run: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
+          ),
+        onCrash: () => {
+          crashes++;
+          return undefined;
+        },
+      }).pipe(Scope.provide(scope)),
     );
     signIn.send(submit);
     await Effect.runPromise(Deferred.await(started));
     await Effect.runPromise(Scope.close(scope, Exit.void));
     expect(interrupted).toBe(true);
+    expect(crashes).toBe(0);
     expect(Machine.attached(signIn)).toBe(false);
+    // The interrupted command sends nothing: the state still waits.
+    expect(signIn.peek()).toEqual({ _tag: "Submitting", op: "op-1" });
   });
 
-  test("a defect is logged and the next command still runs", async () => {
+  test("a failure or a defect sends onCrash's event, so the state does not stay waiting", async () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
-    const ran: Array<string> = [];
+    const causes: Array<string> = [];
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const second = yield* Deferred.make<void>();
-          yield* Machine.attachScoped(signIn, (command: Command) =>
-            opOf(command) === "op-1"
-              ? Effect.die("boom")
-              : Effect.sync(() => ran.push(opOf(command))).pipe(
-                  Effect.andThen(Deferred.succeed(second, undefined)),
-                ),
-          );
+          yield* Machine.attachScoped(signIn, {
+            run: (command: Command) =>
+              opOf(command) === "op-1" ? Effect.die("boom") : Effect.fail("offline"),
+            onCrash: (command, cause) => {
+              causes.push(String(Cause.squash(cause)));
+              return { _tag: "Failed" as const, op: opOf(command), error: "crashed" };
+            },
+          });
           signIn.send(submit);
+          yield* Effect.yieldNow;
+          expect(signIn.peek()).toEqual({ _tag: "Collecting", error: "crashed" });
+          signIn.send({ ...submit, op: "op-2" });
+          yield* Effect.yieldNow;
+          expect(signIn.peek()).toEqual({ _tag: "Collecting", error: "crashed" });
+        }),
+      ),
+    );
+    expect(causes).toEqual(["boom", "offline"]);
+  });
+
+  test("a throw in onCrash, or an event it names that throws, goes to onError", async () => {
+    const errors: Array<unknown> = [];
+    using realm = testRealm({ onError: (error) => errors.push(error) });
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* Machine.attachScoped(signIn, {
+            run: () => Effect.die("boom"),
+            onCrash: (command) => {
+              if (opOf(command) === "op-1") {
+                throw new Error("crash handler");
+              }
+              return { _tag: "Unknown" } as never;
+            },
+          });
+          signIn.send(submit);
+          yield* Effect.yieldNow;
           signIn.send({ _tag: "Restart" });
           signIn.send({ ...submit, op: "op-2" });
-          yield* Deferred.await(second);
+          yield* Effect.yieldNow;
+        }),
+      ),
+    );
+    expect(errors.map((error) => (error as SorusUsageError).code ?? String(error))).toEqual([
+      "Error: crash handler",
+      "sorus-machine/event-rejected",
+    ]);
+  });
+
+  test("a runner without run and onCrash fails as a defect with sorus-machine/runner", async () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const exit = await Effect.runPromiseExit(
+      Effect.scoped(Machine.attachScoped(signIn, { run: () => Effect.void } as never)),
+    );
+    if (!Exit.isFailure(exit)) throw new Error("expected a failure");
+    expect((Cause.squash(exit.cause) as SorusUsageError).code).toBe("sorus-machine/runner");
+    expect(Machine.attached(signIn)).toBe(false);
+  });
+
+  test("a command a detached runner left reaches the scoped runner attached next", async () => {
+    using realm = testRealm();
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const detach = Machine.attach(signIn, () => detach());
+    Realm.update(realm, () => {
+      signIn.send(submit);
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-2" });
+    });
+    const ran: Array<string> = [];
+    await Effect.runPromise(
+      Effect.scoped(
+        Machine.attachScoped(signIn, {
+          run: (command: Command) => Effect.sync(() => ran.push(opOf(command))),
+          onCrash: () => undefined,
         }),
       ),
     );
@@ -88,8 +163,8 @@ describe("Machine.attachScoped", () => {
     const exit = await Effect.runPromiseExit(
       Effect.scoped(
         Effect.gen(function* () {
-          yield* Machine.attachScoped(signIn, () => Effect.void);
-          yield* Machine.attachScoped(signIn, () => Effect.void);
+          yield* Machine.attachScoped(signIn, { run: () => Effect.void, onCrash: () => undefined });
+          yield* Machine.attachScoped(signIn, { run: () => Effect.void, onCrash: () => undefined });
         }),
       ),
     );
@@ -107,12 +182,14 @@ describe("Machine.attachScoped", () => {
     let interrupted = false;
     const started = Effect.runSync(Deferred.make<void>());
     await Effect.runPromise(
-      Machine.attachScoped(signIn, () =>
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Effect.never),
-          Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
-        ),
-      ).pipe(Scope.provide(scope)),
+      Machine.attachScoped(signIn, {
+        run: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
+          ),
+        onCrash: () => undefined,
+      }).pipe(Scope.provide(scope)),
     );
     signIn.send(submit);
     await Effect.runPromise(Deferred.await(started));

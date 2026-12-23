@@ -33,7 +33,10 @@ for the commands listed.
 exactly the handle cells: a missing one and one for an `ignore` or `reject`
 cell do not compile. A handler takes the state and the event, narrowed to
 their tags, and a kit typed by its cell: `kit.to(state, ...commands)`,
-`kit.ignore(reason)`, `kit.reject(reason)`. A class may add members, which
+`kit.ignore(reason, ...commands)`, `kit.reject(reason)`. An ignore keeps
+the state and reports the ignore in `$last`; the commands it asks for are
+those the cell lists in `ignoreCommands`, such as releasing what a stale
+reply carried, and they do not make the state a waiting one. A class may add members, which
 read `this.realm` and the machine's computed values.
 
 <!-- region machines.ts#class -->
@@ -92,12 +95,20 @@ realm, for tests and tools.
 - A command reaches the runner once, after its update lands, outside any
   update, in the order the sends asked for it. A command of an update that
   rolled back never reaches it. A runner that throws is reported to the
-  realm's `onError`, and the next command still runs.
+  realm's `onError`, and the next command still runs; the state stays
+  where the move left it, so a runner whose work can fail sends the
+  failure event itself, or uses `attachScoped`, whose `onCrash` names the
+  event a crash sends.
 - One runner per machine: a second `attach` throws
   `sorus-machine/runner-attached`. Detach is idempotent; `Realm.dispose`
   detaches too, and `testRealm` reports a runner left attached as
-  `Machine.attach`. Detaching drops the commands not yet delivered and
-  reports each to `onError` as `sorus-machine/command-dropped`.
+  `Machine.attach`. A command not yet delivered when its runner detaches
+  stays pending, and the next runner receives it when it attaches, in
+  order, so a state waiting on it still gets its reply. A pending command
+  whose move history took back (an undo of the send) is not delivered.
+  `Realm.dispose` discards the pending commands. A command can arrive
+  after the state moved on; the table skips its late reply the way it
+  skips any stale one.
 - A reply from an earlier attempt carries the attempt it answers, and the
   handler compares it with the state's (`event.attempt === state.attempt`),
   skipping a stale one with `kit.ignore`. The machine does not number
@@ -123,10 +134,10 @@ realm, for tests and tools.
 | `Machine.spec({ states, events, commands?, reject?, ignore? })` | The spec: each group a record of tags to records of field schemas; `reject` and `ignore` arrays of reasons. |
 | `Machine.definition(spec, table)` | The definition: `table` holds a cell for every state and event. |
 | `Machine.ignore(reason)`, `Machine.reject(reason)` | A cell that skips or refuses the event for `reason`. |
-| `Machine.handle({ to, ignore?, reject?, commands? })` | A cell whose handler moves to a state in `to`, asking for commands among `commands`, or skips or refuses with a listed reason. |
+| `Machine.handle({ to?, ignore?, reject?, commands?, ignoreCommands? })` | A cell whose handler moves to a state in `to`, asking for commands among `commands`, or skips or refuses with a listed reason; a skip may ask for commands among `ignoreCommands`. |
 | `Machine(definition, behavior)` | The class; `behavior` holds a handler for every handle cell. |
 | `Class.make(realm, initial, { name? })` | A machine in `realm` at `initial`. `name` names its box, `<name>.state`, `<name>.last`, and each send's update `<name>.send`. |
-| `Class.transition(state, event)` | One step outside any realm: `{ kind: "to", state, commands }`, `{ kind: "ignore", reason }`, or `{ kind: "reject", reason }`. |
+| `Class.transition(state, event)` | One step outside any realm: `{ kind: "to", state, commands }`, `{ kind: "ignore", reason, commands }`, or `{ kind: "reject", reason }`. |
 | `Class.definition` | The definition the class was built from. |
 | `machine.send(event)` | Runs the table on `event` in an update; answers `undefined`. |
 | `machine.$state` | `Computed<State>`. |
@@ -135,19 +146,26 @@ realm, for tests and tools.
 | `machine.realm` | The realm the machine lives in. |
 | `Machine.attach(machine, run)` | Attaches the runner; answers detach. |
 | `Machine.attached(machine)` | Whether a runner is attached. |
-| `CommandOf<typeof machine>` | The union of the machine's commands. |
+| `CommandOf<typeof machine>`, `EventOf<typeof machine>` | The union of the machine's commands, and of its events. |
 
 ## With Effect
 
-`Machine.attachScoped(machine, run)` attaches the runner for as long as the
-caller's scope. `run` answers an `Effect<void, never, R>`, and each command
-runs in a fiber of its own, forked after its update lands, so commands run
-concurrently and start in the order they were asked for. The error type is
-`never`: a failure the command expects is turned into an event, and a
-defect is logged at the error level while the next command still runs.
-Closing the scope detaches the runner and interrupts the commands still
-running; so does `Realm.dispose`. A runner already attached fails the
-effect with the defect `sorus-machine/runner-attached`.
+`Machine.attachScoped(machine, { run, onCrash })` attaches the runner for
+as long as the caller's scope. `run` answers an `Effect<void, unknown, R>`,
+and each command runs in a fiber of its own, forked after its update
+lands, so commands run concurrently and start in the order they were asked
+for. `run` sends the reply event itself. `onCrash(command, cause)` is
+required: when `run` fails or dies, the machine is in a state that waits
+for a reply that will not come, and `onCrash` answers the event that
+leaves it, or `undefined` to send nothing. The event is typed by the spec.
+A throw in `onCrash`, or a send of its event that throws, is reported to
+the realm's `onError`. Closing the scope detaches the runner and
+interrupts the commands still running; so does `Realm.dispose`. An
+interrupted command sends nothing, so its state stays waiting until the
+application sends the reply or a `Restart` its table declares. A runner
+already attached fails the effect with the defect
+`sorus-machine/runner-attached`, and a runner without `run` and `onCrash`
+with `sorus-machine/runner`.
 
 <!-- region machines.ts#scoped -->
 

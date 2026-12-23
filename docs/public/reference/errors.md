@@ -292,7 +292,7 @@ The errors of `@frondruntime/sorus-machine`, listed with their reasons on
 | `sorus-machine: attach takes a machine with no runner; ...` | `sorus-machine/runner-attached` | A second `attach` or `attachScoped` on one machine; `attachScoped` fails with it as a defect. |
 | `sorus-machine: only send writes a machine, ...` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a write to the machine's box from outside `send`, or a history write of a value the machine never held. |
 | `sorus-machine: history cannot write back the state <State>, which waits for a command's reply` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a revert or replay to a state a cell with commands enters. |
-| `sorus-machine: the command <Command> was not delivered: its runner detached` | `sorus-machine/command-dropped` | Sent to `onError`: a runner detached with commands still to deliver; also `landed with no runner attached`. |
+| `sorus-machine: Machine.attachScoped takes a runner of run and onCrash` | `sorus-machine/runner` | `Machine.attachScoped` given a runner without both functions; it fails with it as a defect. |
 | `sorus-machine: <caller> takes a machine made by make` | `sorus-machine/not-a-machine` | `Machine.attach`, `Machine.attached`, or `Machine.attachScoped` given anything but a machine. |
 | `sorus-machine: a machine is built by make, not new` | `sorus-machine/make` | `new` on a machine class. |
 

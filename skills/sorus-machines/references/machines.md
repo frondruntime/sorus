@@ -83,7 +83,10 @@ const definition = Machine.definition(spec, {
 exactly the handle cells: a missing one and one for an `ignore` or `reject`
 cell do not compile. A handler takes the state and the event, narrowed to
 their tags, and a kit typed by its cell: `kit.to(state, ...commands)`,
-`kit.ignore(reason)`, `kit.reject(reason)`. A class may add members, which
+`kit.ignore(reason, ...commands)`, `kit.reject(reason)`. An ignore keeps
+the state and reports the ignore in `$last`; the commands it asks for are
+those the cell lists in `ignoreCommands`, such as releasing what a stale
+reply carried, and they do not make the state a waiting one. A class may add members, which
 read `this.realm` and the machine's computed values.
 
 ```ts
@@ -95,14 +98,23 @@ export class SignIn extends Machine(definition, {
     Submit: (_state, event, kit) =>
       kit.to(
         { _tag: "Submitting", attempt: event.attempt },
-        { _tag: "SendPassword", attempt: event.attempt, email: event.email, password: event.password },
+        {
+          _tag: "SendPassword",
+          attempt: event.attempt,
+          email: event.email,
+          password: event.password,
+        },
       ),
   },
   Submitting: {
     Accepted: (state, event, kit) =>
-      event.attempt === state.attempt ? kit.to({ _tag: "SignedIn", user: event.user }) : kit.ignore("stale"),
+      event.attempt === state.attempt
+        ? kit.to({ _tag: "SignedIn", user: event.user })
+        : kit.ignore("stale"),
     Failed: (state, event, kit) =>
-      event.attempt === state.attempt ? kit.to({ _tag: "Collecting", error: event.error }) : kit.ignore("stale"),
+      event.attempt === state.attempt
+        ? kit.to({ _tag: "Collecting", error: event.error })
+        : kit.ignore("stale"),
     SignOut: (_state, _event, kit) => kit.to({ _tag: "Collecting" }),
   },
   SignedIn: {
@@ -131,7 +143,8 @@ const signInRequest = (email: string, password: string): Promise<string> =>
 export const detach = Machine.attach(signIn, (command) => {
   signInRequest(command.email, command.password).then(
     (user) => signIn.send({ _tag: "Accepted", attempt: command.attempt, user }),
-    (error: Error) => signIn.send({ _tag: "Failed", attempt: command.attempt, error: error.message }),
+    (error: Error) =>
+      signIn.send({ _tag: "Failed", attempt: command.attempt, error: error.message }),
   );
 });
 ```
@@ -162,7 +175,7 @@ export const step = SignIn.transition(
   { _tag: "Submitting", attempt: 1 },
   { _tag: "Accepted", attempt: 2, user: "a@b.c" },
 );
-// step is { kind: "ignore", reason: "stale" }
+// step is { kind: "ignore", reason: "stale", commands: [] }
 ```
 
 ## Rules
@@ -201,12 +214,20 @@ export const step = SignIn.transition(
 - A command reaches the runner once, after its update lands, outside any
   update, in the order the sends asked for it. A command of an update that
   rolled back never reaches it. A runner that throws is reported to the
-  realm's `onError`, and the next command still runs.
+  realm's `onError`, and the next command still runs; the state stays
+  where the move left it, so a runner whose work can fail sends the
+  failure event itself, or uses `attachScoped`, whose `onCrash` names the
+  event a crash sends.
 - One runner per machine: a second `attach` throws
   `sorus-machine/runner-attached`. Detach is idempotent; `Realm.dispose`
   detaches too, and `testRealm` reports a runner left attached as
-  `Machine.attach`. Detaching drops the commands not yet delivered and
-  reports each to `onError` as `sorus-machine/command-dropped`.
+  `Machine.attach`. A command not yet delivered when its runner detaches
+  stays pending, and the next runner receives it when it attaches, in
+  order, so a state waiting on it still gets its reply. A pending command
+  whose move history took back (an undo of the send) is not delivered.
+  `Realm.dispose` discards the pending commands. A command can arrive
+  after the state moved on; the table skips its late reply the way it
+  skips any stale one.
 - A reply from an earlier attempt carries the attempt it answers, and the
   handler compares it with the state's (`event.attempt === state.attempt`),
   skipping a stale one with `kit.ignore`. The machine does not number

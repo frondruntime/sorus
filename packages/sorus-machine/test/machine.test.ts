@@ -13,6 +13,7 @@ import { testRealm } from "@frondruntime/sorus/testing";
 import { Schema } from "effect";
 import { Box as SchemaBox } from "../../sorus-effect/src/index.ts";
 import { Machine } from "../src/index.ts";
+import { coreOf } from "../src/machine.ts";
 import { definition, opOf, SignIn, spec } from "./signin.ts";
 
 type Command =
@@ -684,7 +685,7 @@ describe("the runner", () => {
     detach();
   });
 
-  test("detaching during delivery drops the rest and reports each", () => {
+  test("detaching during delivery keeps the rest for the next runner, in order", () => {
     const { realm, errors } = realmWithErrors();
     using _realm = realm;
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
@@ -697,15 +698,51 @@ describe("the runner", () => {
       signIn.send(submit);
       signIn.send({ _tag: "Restart" });
       signIn.send({ ...submit, op: "op-2" });
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-3" });
     });
     expect(delivered).toEqual(["op-1"]);
-    expect(usageCodes(errors)).toEqual(["sorus-machine/command-dropped"]);
-    // A runner attached later does not receive the dropped command.
+    expect(usageCodes(errors)).toEqual([]);
+    // A send with no runner and no commands keeps them; the next runner gets them at attach, once.
+    signIn.send({ _tag: "Restart" });
     const late: Array<string> = [];
     const second = Machine.attach(signIn, (command) => late.push(opOf(command)));
+    expect(late).toEqual(["op-2", "op-3"]);
     signIn.send({ _tag: "Restart" });
-    expect(late).toEqual([]);
+    expect(late).toEqual(["op-2", "op-3"]);
     second();
+  });
+
+  test("a command of an update that rolled back is never delivered", () => {
+    const { realm } = realmWithErrors();
+    using _realm = realm;
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const delivered: Array<string> = [];
+    const detach = Machine.attach(signIn, (command) => delivered.push(opOf(command)));
+    expect(() =>
+      Realm.update(realm, () => {
+        signIn.send(submit);
+        throw new Error("abandoned");
+      }),
+    ).toThrow("abandoned");
+    expect(signIn.peek()).toEqual({ _tag: "Collecting" });
+    signIn.send({ ...submit, op: "op-2" });
+    expect(delivered).toEqual(["op-2"]);
+    detach();
+  });
+
+  test("Realm.dispose discards the commands no runner took", () => {
+    const realm = Realm.make();
+    const signIn = SignIn.make(realm, { _tag: "Collecting" });
+    const detach = Machine.attach(signIn, () => detach());
+    Realm.update(realm, () => {
+      signIn.send(submit);
+      signIn.send({ _tag: "Restart" });
+      signIn.send({ ...submit, op: "op-2" });
+    });
+    expect(coreOf(signIn, "test").pending.size).toBe(1);
+    Realm.dispose(realm);
+    expect(coreOf(signIn, "test").pending.size).toBe(0);
   });
 
   test("Realm.dispose detaches the runner", () => {

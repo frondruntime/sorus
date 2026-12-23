@@ -357,16 +357,18 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       with Effect field schemas, then `Machine.definition(spec, table)` with
       a cell for every state and event: `Machine.ignore(reason)`,
       `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
-      commands })`. Never leave a pair out or fill one with a handler that
-      does nothing: a pair that cannot happen is `ignore` with a reason.
+      commands, ignoreCommands })`. An impossible pair is
+      `ignore` with a reason, never left out or a do-nothing handler.
     - `behavior` holds a handler for every handle cell and no other. A
       handler is pure: it returns `kit.to(state, ...commands)`,
-      `kit.ignore(reason)`, or `kit.reject(reason)`, and never sends,
-      writes, fetches, or reads the clock.
+      `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, and never
+      sends, writes, fetches, or reads the clock.
     - Work a move needs is a command, done by the one runner
-      `Machine.attach(machine, run)` attaches, or `Machine.attachScoped`
-      with Effect; the runner replies with `send`. Attach the runner before
-      the first send that asks for a command. A reply carries the attempt
+      `Machine.attach(machine, run)` attaches, or
+      `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
+      runner replies with `send`, and `onCrash` names the event a crashed
+      command sends. Attach it before the first send that asks for a
+      command; never send inside a stage recipe. A reply carries the attempt
       it answers, a field of the event and of the waiting state, and the
       handler skips a stale one with `kit.ignore`.
     - Never write the machine's box, keep its state in a second box, or

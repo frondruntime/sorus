@@ -21,6 +21,6 @@ test("a refused password goes back to Collecting with the error, and a right one
 });
 
 test("transition answers a late reply with ignore, outside any realm", () => {
-  expect(step).toEqual({ kind: "ignore", reason: "stale" });
+  expect(step).toEqual({ kind: "ignore", reason: "stale", commands: [] });
   detach();
 });

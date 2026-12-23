@@ -86,7 +86,21 @@ Machine.attach(signIn, (command) => {
     expectType<Equal<typeof command._tag, "SendCode" | "Release">>();
   }
 });
-export const scoped = Machine.attachScoped(signIn, (command) => Effect.log(command._tag));
+export const scoped = Machine.attachScoped(signIn, {
+  run: (command) => Effect.log(command._tag),
+  // The crash event is one of the spec's events, checked like a send.
+  onCrash: (command) =>
+    command._tag === "SendPassword"
+      ? { _tag: "Failed", op: command.op, error: "crashed" }
+      : undefined,
+});
+// @ts-expect-error onCrash is required
+export const noCrash = Machine.attachScoped(signIn, { run: () => Effect.void });
+export const outside = Machine.attachScoped(signIn, {
+  run: () => Effect.void,
+  // @ts-expect-error an event outside the spec
+  onCrash: () => ({ _tag: "Unknown" }),
+});
 
 // The table: a cell for every state and event, nothing more.
 const small = Machine.spec({

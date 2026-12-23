@@ -18,10 +18,12 @@ export type {
   Table,
   TagOf,
 } from "./definition.ts";
+export type { ScopedRunner } from "./effect.ts";
 export type {
   AnyMachine,
   Behavior,
   CommandOf,
+  EventOf,
   Kit,
   Last,
   MachineClass,

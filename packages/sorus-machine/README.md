@@ -55,29 +55,31 @@ The rule for an agent writing code on this package, rule 14 of
 - **State that moves through named steps is a machine, from
   `@frondruntime/sorus-machine`: `class X extends Machine(definition,
   behavior) {}`, made by `X.make(realm, initial)`.** The package carries
-  Sorus's version and is built on Effect; it is not published yet. A
-  machine is plain state: `$state` and `$last` are computed values read
-  with `read`, and only `send` moves it.
+  Sorus's version and is built on Effect; it is not published yet. A machine
+  is plain state: `$state` and `$last` are computed values read with `read`,
+  and only `send` moves it.
   - Declare `Machine.spec({ states, events, commands, reject, ignore })`
-    with Effect field schemas, then `Machine.definition(spec, table)` with
-    a cell for every state and event: `Machine.ignore(reason)`,
+    with Effect field schemas, then `Machine.definition(spec, table)` with a
+    cell for every state and event: `Machine.ignore(reason)`,
     `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
-    commands })`. Never leave a pair out or fill one with a handler that
-    does nothing: a pair that cannot happen is `ignore` with a reason.
-  - `behavior` holds a handler for every handle cell and no other. A
-    handler is pure: it returns `kit.to(state, ...commands)`,
-    `kit.ignore(reason)`, or `kit.reject(reason)`, and never sends,
-    writes, fetches, or reads the clock.
+    commands, ignoreCommands })`. An impossible pair is
+    `ignore` with a reason, never left out or a do-nothing handler.
+  - `behavior` holds a handler for every handle cell and no other. A handler
+    is pure: it returns `kit.to(state, ...commands)`, `kit.ignore(reason,
+    ...commands)`, or `kit.reject(reason)`, and never sends, writes,
+    fetches, or reads the clock.
   - Work a move needs is a command, done by the one runner
-    `Machine.attach(machine, run)` attaches, or `Machine.attachScoped`
-    with Effect; the runner replies with `send`. Attach the runner before
-    the first send that asks for a command. A reply carries the attempt
-    it answers, a field of the event and of the waiting state, and the
-    handler skips a stale one with `kit.ignore`.
-  - Never write the machine's box, keep its state in a second box, or
-    track "loading" beside it: the waiting state is the loading flag. A
-    refusal reads from `$last`, not from a throw.
-  - Save `machine.peek()` and pass it to `make` to restore;
-    `read.snapshot` refuses a machine.
+    `Machine.attach(machine, run)` attaches, or
+    `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
+    runner replies with `send`, and `onCrash` names the event a crashed
+    command sends. Attach it before the first send that asks for a command;
+    never send inside a stage recipe. A reply carries the attempt it
+    answers, a field of the event and of the waiting state, and the handler
+    skips a stale one with `kit.ignore`.
+  - Never write the machine's box, keep its state in a second box, or track
+    "loading" beside it: the waiting state is the loading flag. A refusal
+    reads from `$last`, not from a throw.
+  - Save `machine.peek()` and pass it to `make` to restore; `read.snapshot`
+    refuses a machine.
     (<https://sorus.frondruntime.dev/docs/machines/machines>)
 

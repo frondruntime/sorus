@@ -9,6 +9,7 @@ import { type Box, Computed, type Read, Realm, SorusUsageError, Source } from "@
 import {
   makeBox,
   type ObservableRealm,
+  onDispose,
   peek,
   type Rejection,
   reportAside,
@@ -170,6 +171,11 @@ export type CommandOf<M> = M extends { readonly [machineTypes]: infer S extends 
   ? S["Command"]
   : never;
 
+/** The event type of a machine. */
+export type EventOf<M> = M extends { readonly [machineTypes]: infer S extends SpecTypes }
+  ? S["Event"]
+  : never;
+
 /** What a box of a machine holds. The outbox holds ids; the commands stay out of update records. */
 interface Held {
   readonly state: Tagged;
@@ -177,7 +183,7 @@ interface Held {
   readonly last: unknown;
 }
 
-const usage = (code: string, message: string): SorusUsageError =>
+export const usage = (code: string, message: string): SorusUsageError =>
   new SorusUsageError(`sorus-machine/${code}`, `sorus-machine: ${message}`);
 
 const kit = Object.freeze({
@@ -372,8 +378,13 @@ class Core {
   readonly updateName: string | undefined;
   /** Values this machine wrote, the initial one among them: the only ones history may write back. */
   readonly produced = new WeakSet<Held>();
-  /** The commands not yet delivered, by id. */
+  /**
+   * The commands not yet delivered, by id, in the order they were asked for.
+   * They outlive a detach: the next runner attached receives them.
+   */
   readonly pending = new Map<number, Tagged>();
+  /** While commands wait with no runner: drops the listener that discards them at `Realm.dispose`. */
+  discardAtDispose: (() => void) | undefined = undefined;
   writing = false;
   sending = false;
   runner: ((command: Tagged) => void) | undefined = undefined;
@@ -498,22 +509,22 @@ class Core {
     }
   }
 
-  /** Delivers the commands an update landed with, in order, and forgets those of rolled-back updates. */
+  /**
+   * Delivers the commands `after` holds that are not delivered yet, in order,
+   * and forgets those of rolled-back updates. A command left when the runner
+   * detaches during delivery stays pending for the next runner.
+   */
   deliver(after: Held): void {
     for (const id of after.outbox) {
       const command = this.pending.get(id);
       if (command === undefined) {
         continue;
       }
-      this.pending.delete(id);
       const runner = this.runner;
       if (runner === undefined) {
-        reportAside(
-          this.realm,
-          usage("command-dropped", `the command ${command._tag} landed with no runner attached`),
-        );
-        continue;
+        break;
       }
+      this.pending.delete(id);
       try {
         runner(command);
       } catch (error) {
@@ -550,24 +561,27 @@ class Core {
       stopUpdates();
       this.runner = undefined;
       this.stopRunner = undefined;
-      // A command not yet delivered has no runner now; reported, not run by the next one.
-      const dropped = [...this.pending.values()];
-      this.pending.clear();
-      if ((this.realm as unknown as ObservableRealm).status === "open") {
-        for (const command of dropped) {
-          reportAside(
-            this.realm,
-            usage(
-              "command-dropped",
-              `the command ${command._tag} was not delivered: its runner detached`,
-            ),
-          );
-        }
+      // A command not yet delivered stays pending for the next runner, unless the realm is closing.
+      if ((this.realm as unknown as ObservableRealm).status !== "open") {
+        this.pending.clear();
+      } else if (this.pending.size > 0 && this.discardAtDispose === undefined) {
+        this.discardAtDispose = onDispose(this.realm, () => {
+          this.pending.clear();
+          this.discardAtDispose = undefined;
+        });
       }
     };
     // Registered with the realm: Realm.dispose detaches, and testRealm names a runner left attached.
     const detach = (this.realm as unknown as ObservableRealm).register("Machine.attach", stop);
     this.stopRunner = detach;
+    if (this.discardAtDispose !== undefined) {
+      this.discardAtDispose();
+      this.discardAtDispose = undefined;
+    }
+    // Commands a detached runner left: delivered now, outside any update (Realm.onUpdate refuses a recipe).
+    if (this.pending.size > 0) {
+      this.deliver(peek(this.box));
+    }
     return detach;
   }
 }
@@ -589,9 +603,12 @@ export const coreOf = (machine: unknown, caller: string): Core => {
  * order the sends asked for them; a runner may send. Returns detach, which
  * is idempotent; `Realm.dispose` detaches too. Throws
  * `sorus-machine/runner-attached` when a runner is attached already. A
- * runner that throws is reported to the realm's `onError` and the next
- * command still runs. Detaching drops the commands not yet delivered and
- * reports each as `sorus-machine/command-dropped`.
+ * runner that throws is reported to the realm's `onError`, the next
+ * command still runs, and the state stays where the move left it: a runner
+ * that can fail sends the failure event itself, or runs through
+ * `Machine.attachScoped`, whose `onCrash` names that event. A command not
+ * yet delivered when the runner detaches stays pending, and the next runner
+ * attached receives it, at attach, in order; `Realm.dispose` discards it.
  */
 export const attach = <M extends AnyMachine>(
   machine: M,

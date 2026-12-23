@@ -1797,14 +1797,36 @@ there too.
     - **Misuse throws.** A send inside a handler (`send-in-send`) or a stage
       recipe (`send-in-stage`), a move with commands and no runner
       (`no-runner`, which undoes the update), a second runner
-      (`runner-attached`). Detach is idempotent; commands it leaves
-      undelivered go to `onError` as `sorus-machine/command-dropped`. The
-      runner is registered with the realm, so `Realm.dispose` detaches it
-      and `testRealm` reports it as `Machine.attach` (test 4).
-    - **The Effect form.** `Machine.attachScoped(machine, run)` attaches for
-      the caller's scope, runs each command in its own fiber, logs a defect
-      and goes on, and interrupts running commands when the scope closes
-      or the realm is disposed (test 4, ruling 49).
+      (`runner-attached`). Detach is idempotent. The runner is registered
+      with the realm, so `Realm.dispose` detaches it and `testRealm`
+      reports it as `Machine.attach` (test 4).
+    - **A command is not lost by a detach.** A command not yet delivered
+      when its runner detaches stays pending and goes to the next runner
+      at attach, in order; `Realm.dispose` discards it, and one whose move
+      history took back is forgotten. Dropping it, the first build, left
+      a state waiting for a reply no one would send, reported only to
+      `onError` (test 1: a waiting state must reach its reply). A late
+      delivery after the state moved on is skipped by the table like any
+      stale reply. Alternative: turn a dropped command into a failure
+      event, which needs a failure event every spec would have to declare
+      (test 5).
+    - **An ignore may ask for commands.** `Machine.handle` lists
+      `ignoreCommands`, and `kit.ignore(reason, ...commands)` asks for
+      them: a stale reply may carry something to release while the state
+      stays and `$last` reports the ignore. They do not make a state
+      waiting. The alternative, a move to the same state with the
+      command, reports a move in `$last` instead of the ignore (test 1).
+    - **The Effect form.** `Machine.attachScoped(machine, { run, onCrash })`
+      attaches for the caller's scope and runs each command in its own
+      fiber. `onCrash` is required and answers the event a failed or dead
+      command sends, so a crash does not leave the state waiting (test 1);
+      a throw in it goes to `onError`. Running commands are interrupted
+      when the scope closes or the realm is disposed, and an interrupted
+      one sends nothing (test 4, ruling 49). The bare `Machine.attach`
+      keeps a plain callback: a synchronous runner's throw is reported and
+      the docs say the runner sends its own failure event; a required
+      `onCrash` there was the alternative, rejected as a second way to say
+      what the runner's own code says (test 5).
     - **Limit.** `read.snapshot` and `write.restore` throw
       `sorus/snapshot-not-state` for a machine: its box holds more than its
       state. `machine.peek()` passed to `make` restores one (test 3).
@@ -1817,7 +1839,10 @@ there too.
       box of states written by hand, which leaves an undeclared transition
       representable; a handler that runs its own effects, which would run
       them again on replay.
-    - Open (test 7): no React hook, since `useValue(machine.$state)` reads
+    - Open (test 7): a send inside a stage recipe throws, so code that
+      only writes through a stage cannot send; `write.send` on the
+      update's verbs would lift it and is a change to the core's `write`,
+      left until a caller needs it in a stage. No React hook, since `useValue(machine.$state)` reads
       it; no hierarchical or parallel states, no delayed events, and no
       guard separate from the handler, each out until asked (test 5); the
       reply-to-attempt match is the application's field, not the

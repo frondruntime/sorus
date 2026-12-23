@@ -1964,14 +1964,20 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   `Realm.onUpdate` listener reads the `outbox` the update landed with and
   calls the runner once per pending id, in order, outside the update; a
   throw goes to `onError` and the next command runs. An id the box no
-  longer holds came from an update that rolled back, and is forgotten. A detach drops what is left
-  and reports each command to `onError` as `sorus-machine/command-dropped`.
+  longer holds came from an update that rolled back, and is forgotten.
+  With no runner attached, delivery stops and the ids stay pending; the
+  next `attach` delivers them, in order, so a detach in the middle of a
+  delivery loses nothing. `Realm.dispose` clears the map. A throwing
+  runner is reported and the state stays where the move left it: the
+  runner, or `attachScoped`'s `onCrash`, sends the failure event.
   The runner registers with the realm as `Machine.attach`, so
   `Realm.dispose` detaches it and `testRealm` reports one left attached.
 - **The Effect form.** `Machine.attachScoped` attaches a runner that forks
-  each command's Effect into the caller's scope, logs a defect, and
-  detaches when the scope closes, which interrupts the fibers still
-  running.
+  each command's Effect into a `FiberSet` of the caller's scope. A failure
+  or defect calls the required `onCrash`, and its event is sent, so a crash
+  answers the waiting state; a throw there goes to `onError`. Closing the
+  scope detaches the runner, then interrupts the fibers still running; an
+  interrupted command sends nothing.
 - **Cost.** One box and two computed values per machine; one decode of the
   event, the state, and each command per send; one `Realm.onUpdate`
   listener while a runner is attached. The core is unchanged, so a realm

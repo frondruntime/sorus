@@ -117,17 +117,20 @@ export const step = SignIn.transition(
   { _tag: "Submitting", attempt: 1 },
   { _tag: "Accepted", attempt: 2, user: "a@b.c" },
 );
-// step is { kind: "ignore", reason: "stale" }
+// step is { kind: "ignore", reason: "stale", commands: [] }
 // #endregion
 
 // #region scoped
-export const runSignIn = Machine.attachScoped(signIn, (command) =>
-  Effect.tryPromise(() => signInRequest(command.email, command.password)).pipe(
-    Effect.match({
-      onSuccess: (user) => signIn.send({ _tag: "Accepted", attempt: command.attempt, user }),
-      onFailure: (error) =>
-        signIn.send({ _tag: "Failed", attempt: command.attempt, error: String(error.cause) }),
-    }),
-  ),
-);
+export const runSignIn = Machine.attachScoped(signIn, {
+  run: (command) =>
+    Effect.tryPromise(() => signInRequest(command.email, command.password)).pipe(
+      Effect.match({
+        onSuccess: (user) => signIn.send({ _tag: "Accepted", attempt: command.attempt, user }),
+        onFailure: (error) =>
+          signIn.send({ _tag: "Failed", attempt: command.attempt, error: String(error.cause) }),
+      }),
+    ),
+  // A defect in run, or in a send it makes, still answers the attempt.
+  onCrash: (command) => ({ _tag: "Failed", attempt: command.attempt, error: "crashed" }),
+});
 // #endregion
