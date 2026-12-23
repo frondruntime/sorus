@@ -1,0 +1,161 @@
+---
+title: Machines
+description: Read when state moves through named steps. Built on Effect. Declare a machine's states, events, and commands with Effect schemas, give every state and event a cell, write a handler for each cell that moves, and attach the runner that does the work a move asks for.
+---
+
+`@frondruntime/sorus-machine` is a closed state machine on Sorus, built on
+Effect: the spec's states, events, and commands are Effect schemas, and the
+table names, for every state and every event, what may happen. A machine is
+plain state in a realm, so its state is read with `read` like any value,
+and only `send` moves it. The package imports Effect and carries Sorus's
+version. It is not published yet: its `package.json` keeps
+`"private": true` until its first release (ruling 92).
+
+## Example
+
+The spec declares each state, event, and command as a tag and its fields,
+and the reasons an event may be refused (`reject`) or skipped (`ignore`).
+Each value carries its tag in `_tag`.
+
+<!-- region machines.ts#spec -->
+
+`Machine.definition(spec, table)` is the table: one cell for every state
+and every event, so a pair nobody thought about does not compile.
+`Machine.reject(reason)` refuses the event and `Machine.ignore(reason)`
+skips it, both with a reason the spec declares. `Machine.handle({ to,
+ignore?, reject?, commands? })` runs a handler, which may move only to a
+state in `to`, skip or refuse only with the reasons listed, and ask only
+for the commands listed.
+
+<!-- region machines.ts#definition -->
+
+`Machine(definition, behavior)` is the class. `behavior` holds a handler for
+exactly the handle cells: a missing one and one for an `ignore` or `reject`
+cell do not compile. A handler takes the state and the event, narrowed to
+their tags, and a kit typed by its cell: `kit.to(state, ...commands)`,
+`kit.ignore(reason)`, `kit.reject(reason)`. A class may add members, which
+read `this.realm` and the machine's computed values.
+
+<!-- region machines.ts#class -->
+
+`SignIn.make(realm, initial, { name? })` is the only way to make a machine;
+`new` throws. The runner is attached with `Machine.attach(machine, run)`:
+each command a move asks for reaches it once, after its update lands, and
+the runner replies by sending an event.
+
+<!-- region machines.ts#make -->
+
+`send(event)` runs the cell for the current state and the event inside an
+update. `$state` is the state and `$last` what the last send did, both
+computed values.
+
+<!-- region machines.ts#send -->
+
+`SignIn.transition(state, event)` runs one step of the table outside any
+realm, for tests and tools.
+
+<!-- region machines.ts#transition -->
+
+## Rules
+
+- Only `send` moves a machine. `$state` and `$last` are computed values,
+  and the box behind them refuses any other write: a `write`, a stage, or a
+  tool throws a `ValueRejectedError` whose `cause` carries
+  `sorus-machine/history-write`. A state the table does not
+  reach cannot be written.
+- Every value is decoded against the spec before it is used: the initial
+  state at `make`, each event at `send`, and the state and commands a
+  handler returns. A field the schema does not declare is an error, and a
+  decoded value is frozen, arrays and plain objects inside it included.
+  A refused value throws `sorus-machine/state-rejected`,
+  `sorus-machine/event-rejected`, or `sorus-machine/command-rejected`.
+- A handler answers only what its cell lists. The kit is typed by the cell,
+  so another state, reason, or command does not compile; a cast that gets
+  one past the compiler throws `sorus-machine/undeclared-outcome` at the
+  send, and a value the kit did not build throws
+  `sorus-machine/handler-result`. The table is checked at
+  `Machine.definition` (`sorus-machine/table`) and the handlers at
+  `Machine(...)` (`sorus-machine/behavior`), so a table JavaScript built
+  fails where it is declared, not on the first send.
+- A handler is pure: it returns an outcome and does no work. It does not
+  send (`sorus-machine/send-in-send`); work goes in a command, which the
+  runner does after the update lands.
+- `send` opens an update, or joins the one it is called in. A throw rolls
+  the whole update back, the machine's move and its commands with it. A
+  rejected event does not throw: it lands, with
+  `{ kind: "reject", event, reason }` in `$last`, so a refusal is read the
+  way a move is. A send inside a stage recipe throws
+  `sorus-machine/send-in-stage`: a stage previews writes, and a send asks
+  for work.
+- A move that asks for commands throws `sorus-machine/no-runner` when no
+  runner is attached, so a request for work is never lost silently.
+- A command reaches the runner once, after its update lands, outside any
+  update, in the order the sends asked for it. A command of an update that
+  rolled back never reaches it. A runner that throws is reported to the
+  realm's `onError`, and the next command still runs.
+- One runner per machine: a second `attach` throws
+  `sorus-machine/runner-attached`. Detach is idempotent; `Realm.dispose`
+  detaches too, and `testRealm` reports a runner left attached as
+  `Machine.attach`. Detaching drops the commands not yet delivered and
+  reports each to `onError` as `sorus-machine/command-dropped`.
+- A reply from an earlier attempt carries the attempt it answers, and the
+  handler compares it with the state's (`event.attempt === state.attempt`),
+  skipping a stale one with `kit.ignore`. The machine does not number
+  attempts itself: what identifies one is the application's.
+- History writes back only what the machine held. Replaying or reverting
+  a record of `Realm.onUpdate` writes a value this machine produced, and
+  never a state that waits for a command's reply (a state a handle cell
+  with `commands` enters), because the reply would never come: such a
+  write is refused the same way. Each record is checked as it
+  is written.
+- `make` may start in any state, a waiting one included, so a restored
+  session resumes where it stopped; the application then sends the reply
+  itself or a `Restart` event its table declares.
+- `read.snapshot` and `write.restore` do not cover a machine: its box holds
+  more than its state, and restoring it would skip its checks. They throw
+  `sorus/snapshot-not-state`. Save `machine.peek()` and pass it to `make`
+  instead.
+
+## Answers
+
+| Call | Answers |
+| --- | --- |
+| `Machine.spec({ states, events, commands?, reject?, ignore? })` | The spec: each group a record of tags to records of field schemas; `reject` and `ignore` arrays of reasons. |
+| `Machine.definition(spec, table)` | The definition: `table` holds a cell for every state and event. |
+| `Machine.ignore(reason)`, `Machine.reject(reason)` | A cell that skips or refuses the event for `reason`. |
+| `Machine.handle({ to, ignore?, reject?, commands? })` | A cell whose handler moves to a state in `to`, asking for commands among `commands`, or skips or refuses with a listed reason. |
+| `Machine(definition, behavior)` | The class; `behavior` holds a handler for every handle cell. |
+| `Class.make(realm, initial, { name? })` | A machine in `realm` at `initial`. `name` names its box, `<name>.state`, `<name>.last`, and each send's update `<name>.send`. |
+| `Class.transition(state, event)` | One step outside any realm: `{ kind: "to", state, commands }`, `{ kind: "ignore", reason }`, or `{ kind: "reject", reason }`. |
+| `Class.definition` | The definition the class was built from. |
+| `machine.send(event)` | Runs the table on `event` in an update; answers `undefined`. |
+| `machine.$state` | `Computed<State>`. |
+| `machine.$last` | `Computed<Last \| undefined>`: `{ kind: "to", event, from, to }`, `{ kind: "ignore", event, reason }`, or `{ kind: "reject", event, reason }`; `undefined` before the first send. It rolls back with its update. |
+| `machine.peek()` | The state, untracked. |
+| `machine.realm` | The realm the machine lives in. |
+| `Machine.attach(machine, run)` | Attaches the runner; answers detach. |
+| `Machine.attached(machine)` | Whether a runner is attached. |
+| `CommandOf<typeof machine>` | The union of the machine's commands. |
+
+## With Effect
+
+`Machine.attachScoped(machine, run)` attaches the runner for as long as the
+caller's scope. `run` answers an `Effect<void, never, R>`, and each command
+runs in a fiber of its own, forked after its update lands, so commands run
+concurrently and start in the order they were asked for. The error type is
+`never`: a failure the command expects is turned into an event, and a
+defect is logged at the error level while the next command still runs.
+Closing the scope detaches the runner and interrupts the commands still
+running; so does `Realm.dispose`. A runner already attached fails the
+effect with the defect `sorus-machine/runner-attached`.
+
+<!-- region machines.ts#scoped -->
+
+## See also
+
+- [Boxes and computed](../state/boxes.md): what `$state` and `$last` are.
+- [Updates](../state/updates.md): the update a send opens or joins.
+- [Change stream](../state/changes.md): the records history replays.
+- [Testing](../guides/testing.md): `testRealm` and a runner left attached.
+- [Error messages](../reference/errors.md#machines): every
+  `sorus-machine/` code.

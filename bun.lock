@@ -42,6 +42,7 @@
         "@frondruntime/sorus-effect": "workspace:*",
         "@frondruntime/sorus-form": "workspace:*",
         "@frondruntime/sorus-form-react": "workspace:*",
+        "@frondruntime/sorus-machine": "workspace:*",
         "@frondruntime/sorus-react": "workspace:*",
         "effect": "4.1.0",
         "react": "19.3.1",
@@ -187,6 +188,22 @@
         "@frondruntime/sorus-react": "^1.0.0-beta.1",
         "effect": "^4.1.0",
         "react": ">=19",
+      },
+    },
+    "packages/sorus-machine": {
+      "name": "@frondruntime/sorus-machine",
+      "version": "1.0.0-beta.1",
+      "dependencies": {
+        "@frondruntime/sorus-core": "^1.0.0-beta.1",
+      },
+      "devDependencies": {
+        "@frondruntime/sorus": "workspace:*",
+        "@frondruntime/sorus-core": "workspace:*",
+        "effect": "4.1.0",
+      },
+      "peerDependencies": {
+        "@frondruntime/sorus": "^1.0.0-beta.1",
+        "effect": "^4.1.0",
       },
     },
     "packages/sorus-react": {
@@ -549,6 +566,8 @@
     "@frondruntime/sorus-form": ["@frondruntime/sorus-form@workspace:packages/sorus-form"],
 
     "@frondruntime/sorus-form-react": ["@frondruntime/sorus-form-react@workspace:packages/sorus-form-react"],
+
+    "@frondruntime/sorus-machine": ["@frondruntime/sorus-machine@workspace:packages/sorus-machine"],
 
     "@frondruntime/sorus-playground": ["@frondruntime/sorus-playground@workspace:apps/playground"],
 

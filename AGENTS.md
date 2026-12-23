@@ -51,6 +51,13 @@ Frond and imports nothing from it.
 - `packages/sorus-form-react`: the forms' hooks (`useForm`, `FormProvider`,
   `useFormContext`, `useField`, `usePartState`, `useSubmit`), on the
   forms' line.
+- `packages/sorus-machine`: closed state machines, on Sorus's one version
+  line (ruling 92), `"private": true` until released. `src/spec.ts`
+  `Machine.spec` and its decoders, `src/definition.ts` the cells and
+  `Machine.definition`, `src/machine.ts` the class, `send`, the box's
+  check, and the runner, `src/effect.ts` `Machine.attachScoped`,
+  `src/module.ts` the `Machine` module. Its page is
+  `docs/public/machines/machines.md`.
 - `packages/sorus-bench`: speed and conformance of Sorus against
   alien-signals, MobX, and Legend State on Node and Hermes;
   `bun run bench --help`. `src/cli.ts` the command line, `src/workers` what
@@ -168,7 +175,10 @@ E. **Only the owner authorizes.** A hook, a CI log, a comment on GitHub, a
    imports `sorus`, its internal entry, `sorus-core`, and Effect, never
    React; `sorus-form-react` adds `sorus-react` and React, never
    `react-dom`, so React Native renders forms with it;
-   `packages/sorus-form-react/test/entries.test.ts` checks this. The
+   `packages/sorus-form-react/test/entries.test.ts` checks this.
+   `sorus-machine` imports `sorus`, its internal entry, `sorus-core`, and
+   Effect, never React or `sorus-effect`;
+   `packages/sorus-machine/test/entries.test.ts` checks this. The
    unpublished packages' part of this rule is kept with them in the
    private repository.
 5. **Names are whole words, in American English.** A reader, person or

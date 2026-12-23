@@ -14,6 +14,7 @@
     "@frondruntime/sorus-effect": "workspace:*",
     "@frondruntime/sorus-form": "workspace:*",
     "@frondruntime/sorus-form-react": "workspace:*",
+    "@frondruntime/sorus-machine": "workspace:*",
     "@frondruntime/sorus-react": "workspace:*",
     "effect": "4.1.0",
     "react": "19.3.1",

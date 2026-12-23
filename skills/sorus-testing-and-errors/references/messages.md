@@ -273,6 +273,31 @@ listed with their reasons on
 | `sorus-form: a submit is already running; $isSubmitting reads true until it ends` | `_tag` `FormSubmittingError` | A submit while `submit(run)` holds the form. It counts nothing. |
 | `sorus-form-react: useFormContext(<Class>) found no FormProvider above with a form of that class` | `sorus-form-react/no-form` | `useFormContext` with no provider of that class above it. |
 
+### Machines
+
+The errors of `@frondruntime/sorus-machine`, listed with their reasons on
+[Machines](https://sorus.frondruntime.dev/docs/machines/machines#rules). Each is a `SorusUsageError`.
+
+| Error | Code | Answers |
+| --- | --- | --- |
+| `sorus-machine: Machine.spec ...` | `sorus-machine/spec` | A spec with a key it does not take, a group that is not a plain object of tags, an empty `states` or `events`, a tag that is not an identifier, a field named `_tag` or not a schema, a reason given twice, or a call given anything but a spec from `Machine.spec`. |
+| `sorus-machine: Machine.definition ...` | `sorus-machine/table` | A table missing a state, an event, or a cell, with an extra key, a cell not made by `Machine.handle`, `Machine.ignore`, or `Machine.reject`, a reason the spec does not declare, or a handle cell with no `to`. |
+| `sorus-machine: Machine takes ...` | `sorus-machine/behavior` | A behavior missing a handler for a handle cell, holding one for an `ignore` or `reject` cell or an undeclared pair, or given a definition not made by `Machine.definition`. |
+| `sorus-machine: the state does not match its schema: <issue>` | `sorus-machine/state-rejected` | A state at `make` or `transition`, or the state a handler moved to, that its schema refuses, an undeclared field included. |
+| `sorus-machine: the event does not match its schema: <issue>` | `sorus-machine/event-rejected` | An event at `send` or `transition` that its schema refuses. |
+| `sorus-machine: the command <Command> of <State>.<Event> does not match its schema: <issue>` | `sorus-machine/command-rejected` | A command a handler asked for that its schema refuses. |
+| `sorus-machine: the handler of <State>.<Event> moved to "<State>", which its cell's to does not list` | `sorus-machine/undeclared-outcome` | A handler that moved to, asked for, or skipped or refused with something its cell does not list; also `asked for the command ...` and `returned ignore(...)`. |
+| `sorus-machine: the handler of <State>.<Event> returns an outcome its kit built` | `sorus-machine/handler-result` | A handler that returned a value its kit did not build. |
+| `sorus-machine: send runs inside a handler's send; ...` | `sorus-machine/send-in-send` | A `send` from inside a handler. Work goes in a command. |
+| `sorus-machine: send runs outside a stage recipe; ...` | `sorus-machine/send-in-stage` | A `send` inside a `Stage.update` recipe. |
+| `sorus-machine: <State>.<Event> asked for <Commands> and no runner is attached` | `sorus-machine/no-runner` | A move with commands while no runner is attached. The update is undone. |
+| `sorus-machine: attach takes a machine with no runner; ...` | `sorus-machine/runner-attached` | A second `attach` or `attachScoped` on one machine; `attachScoped` fails with it as a defect. |
+| `sorus-machine: only send writes a machine, ...` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a write to the machine's box from outside `send`, or a history write of a value the machine never held. |
+| `sorus-machine: history cannot write back the state <State>, which waits for a command's reply` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a revert or replay to a state a cell with commands enters. |
+| `sorus-machine: the command <Command> was not delivered: its runner detached` | `sorus-machine/command-dropped` | Sent to `onError`: a runner detached with commands still to deliver; also `landed with no runner attached`. |
+| `sorus-machine: <caller> takes a machine made by make` | `sorus-machine/not-a-machine` | `Machine.attach`, `Machine.attached`, or `Machine.attachScoped` given anything but a machine. |
+| `sorus-machine: a machine is built by make, not new` | `sorus-machine/make` | `new` on a machine class. |
+
 ## With Effect
 
 The calls are on [Schema-checked boxes](https://sorus.frondruntime.dev/docs/effect/boxes.md), [Classes](https://sorus.frondruntime.dev/docs/effect/classes.md), and [Programs](https://sorus.frondruntime.dev/docs/effect/programs.md).

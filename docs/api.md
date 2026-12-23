@@ -1744,6 +1744,85 @@ there too.
       Calling or accessing one of them on the view after disposal throws
       `sorus/view-disposed`. Beta.1 keeps this behavior.
 
+92. **A closed state machine, `@frondruntime/sorus-machine`** (2026-12-23,
+    the owner asked for a closed state machine in the family of the forms,
+    declared as a definition and a behavior, where a state or a transition
+    the table does not declare cannot be represented). The package carries
+    Sorus's version (ruling 90), is built on Effect like the forms, and
+    keeps `"private": true` until the owner releases it. Its page is
+    `docs/public/machines/machines.md` and its rule is 14 of
+    `packages/sorus/AGENTS.md`.
+    - **Shape.** `Machine.spec` takes Effect field schemas for each state,
+      event, and command, and the reasons an event may be refused or
+      skipped. `Machine.definition(spec, table)` takes a cell for every
+      state and event: `ignore(reason)`, `reject(reason)`, or
+      `handle({ to, ignore, reject, commands })`. `Machine(definition,
+      behavior)` returns a class, as `Form.Class` does, whose behavior holds
+      a handler for exactly the handle cells; `make` builds an instance and
+      `new` throws. Test 4: the forms' shape, a declaration then a class
+      made by `make`, is the kind's form.
+    - **Closed at both levels.** The types refuse a missing cell, an extra
+      handler, a target, reason, or command the cell does not list, and a
+      state or event of another tag. The same checks run at the call, so a
+      table JavaScript built, or a cast, fails where it is declared or at
+      the send, never later: `sorus-machine/table`, `sorus-machine/behavior`,
+      `sorus-machine/undeclared-outcome`, `sorus-machine/handler-result`.
+      Every state, event, and command is decoded against its schema with
+      excess properties refused, and the decoded value is frozen deeply.
+      Test 3: a value the schema does not accept never lands silently.
+    - **One way in.** The machine is a box behind two computed values,
+      `$state` and `$last`. The box's check refuses every write except the
+      one `send` makes, and a history write (`write.revert`,
+      `write.replay`) of a value the machine held, unless that value's state
+      waits for a command's reply. A replayed waiting state would wait for
+      a reply no runner was asked for. Test 3. `make` takes any state, a
+      waiting one included, so a saved session resumes.
+    - **Work is a command, run after the update lands.** A handler is pure
+      and returns an outcome. A move's commands are held with the update
+      and handed to the one attached runner by a `Realm.onUpdate` listener
+      once it lands, in order, outside the update; a rolled-back update
+      hands over nothing. The machine holds no asynchronous status of its
+      own: the waiting state is the application's, declared in its spec,
+      and the runner is the application's code. Test 2: the asynchronous
+      work stays outside Sorus, and the machine is the bridge, as a record
+      from `Realm.onUpdate` is (ruling 69). Prior art: SCXML runs each event
+      to completion before the next, and its executable content runs
+      outside the transition; XState's persisted snapshots do not re-run
+      actions on restore, which is why history may not land a waiting
+      state.
+    - **A refusal lands.** `reject` does not throw: it lands like a move,
+      with `{ kind: "reject", event, reason }` in `$last`, so a refused
+      event is read the way a move is, and a send inside another update
+      does not undo the update's other writes. A throw is kept for misuse.
+    - **Misuse throws.** A send inside a handler (`send-in-send`) or a stage
+      recipe (`send-in-stage`), a move with commands and no runner
+      (`no-runner`, which undoes the update), a second runner
+      (`runner-attached`). Detach is idempotent; commands it leaves
+      undelivered go to `onError` as `sorus-machine/command-dropped`. The
+      runner is registered with the realm, so `Realm.dispose` detaches it
+      and `testRealm` reports it as `Machine.attach` (test 4).
+    - **The Effect form.** `Machine.attachScoped(machine, run)` attaches for
+      the caller's scope, runs each command in its own fiber, logs a defect
+      and goes on, and interrupts running commands when the scope closes
+      or the realm is disposed (test 4, ruling 49).
+    - **Limit.** `read.snapshot` and `write.restore` throw
+      `sorus/snapshot-not-state` for a machine: its box holds more than its
+      state. `machine.peek()` passed to `make` restores one (test 3).
+    - Cost: the core is unchanged. A realm with no machine pays nothing; a
+      machine pays one `Realm.onUpdate` listener while its runner is
+      attached, and one decode per send (test 6). No bench is attached,
+      because no hot path changed.
+    - Alternatives: machine verbs on `write` (`write.send`), which would add
+      a member to every update for one package and lose to test 4; a plain
+      box of states written by hand, which leaves an undeclared transition
+      representable; a handler that runs its own effects, which would run
+      them again on replay.
+    - Open (test 7): no React hook, since `useValue(machine.$state)` reads
+      it; no hierarchical or parallel states, no delayed events, and no
+      guard separate from the handler, each out until asked (test 5); the
+      reply-to-attempt match is the application's field, not the
+      machine's.
+
 ## Build slices
 
 Built in order, each with its tests: 0, housekeeping (Effect 4.1.0, the

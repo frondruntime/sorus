@@ -446,6 +446,57 @@ export const skills: ReadonlyArray<Skill> = [
     },
   },
   {
+    name: "sorus-machines",
+    title: "Machines on Sorus",
+    description:
+      "Use when state moves through named steps on Sorus with @frondruntime/sorus-machine, built on Effect: Machine.spec, Machine.definition, the Machine class, make, send, $state, $last, commands, and the runner Machine.attach or Machine.attachScoped. For a plain flag or a box use sorus-state.",
+    claim:
+      "Declares a closed state machine whose states, events, and commands are Effect schemas, fills a cell for every state and event, writes a pure handler for each cell that moves, and attaches the runner that does the work a move asks for, through `@frondruntime/sorus-machine`.",
+    hub: [{ rule: 14 }],
+    references: [
+      {
+        file: "machines.md",
+        page: "machines/machines.md",
+        sections: ["", "Example", "Rules"],
+        when: "declaring a machine, its table, its handlers, its runner, and what history may write back",
+      },
+      {
+        file: "machines-answers.md",
+        page: "machines/machines.md",
+        sections: ["Answers", "With Effect"],
+        when: "every call and member a machine answers, and the runner as a scoped Effect",
+      },
+    ],
+    neighbors: [
+      {
+        skill: "sorus-state",
+        when: "the realm a machine lives in, and computed values that read its state",
+      },
+      {
+        skill: "sorus-saving-and-history",
+        when: "the change stream, revert, and replay that history writes a machine through",
+      },
+      { skill: "sorus-testing-and-errors", when: "a test of a machine, and an error it throws" },
+    ],
+    budget: 100,
+    prompts: {
+      loads: [
+        "Model the sign-in flow as a state machine with a code challenge step",
+        "Make it impossible to submit while a request is in flight",
+        "Ignore a late reply from an earlier attempt",
+        "Run the request a transition asks for and send the result back",
+        "Replace the xstate machine in the checkout flow",
+      ],
+      skips: [
+        { prompt: "Add a computed total to the cart", expected: "sorus-state" },
+        { prompt: "Build a sign-up form with email and password", expected: "sorus-forms" },
+        { prompt: "Add undo and redo to the canvas", expected: "sorus-saving-and-history" },
+        { prompt: "Write tests for the cart model", expected: "sorus-testing-and-errors" },
+        { prompt: "Draw a state diagram in Mermaid", expected: "none" },
+      ],
+    },
+  },
+  {
     name: "sorus-testing-and-errors",
     title: "Testing Sorus code and tracing its errors",
     description:

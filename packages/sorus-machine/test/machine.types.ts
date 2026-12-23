@@ -1,0 +1,243 @@
+/**
+ * Type contract for `Machine.spec`, `Machine.definition`, and `Machine`,
+ * checked by `bun run typecheck`. Each `@ts-expect-error` is a mistake the
+ * type checker must refuse at its own line; the rest must compile with no
+ * annotation.
+ */
+
+import type { Computed, Realm } from "@frondruntime/sorus";
+import { Effect, Schema } from "effect";
+import { type Last, Machine, type Spec as MachineSpec } from "../src/index.ts";
+import { definition, SignIn, type spec } from "./signin.ts";
+
+declare const realm: Realm;
+
+// Mutual assignability, refusing any: Effect's schema types are mapped
+// types, which the stricter identity check tells apart from the same
+// object written by hand.
+type IsAny<T> = 0 extends 1 & T ? true : false;
+type Equal<A, B> =
+  IsAny<A> extends true
+    ? false
+    : IsAny<B> extends true
+      ? false
+      : [A] extends [B]
+        ? [B] extends [A]
+          ? true
+          : false
+        : false;
+const expectType = <T extends true>(_proof?: T): void => undefined;
+
+type State = ReturnType<SignIn["peek"]>;
+
+const signIn = SignIn.make(realm, { _tag: "Collecting" }, { name: "signIn" });
+expectType<Equal<typeof signIn, SignIn>>();
+expectType<
+  Equal<
+    State,
+    | { readonly _tag: "Collecting"; readonly error?: string | undefined }
+    | { readonly _tag: "Submitting"; readonly op: string }
+    | { readonly _tag: "Challenge"; readonly id: string; readonly error?: string | undefined }
+    | { readonly _tag: "Verifying"; readonly id: string; readonly op: string }
+    | { readonly _tag: "SignedIn" }
+  >
+>();
+expectType<Equal<typeof signIn.$state, Computed<State>>>();
+type Spec = typeof spec extends MachineSpec<infer S> ? S : never;
+expectType<Equal<typeof signIn.$last, Computed<Last<Spec> | undefined>>>();
+
+// The initial state is one of the spec's.
+// @ts-expect-error: no such state
+SignIn.make(realm, { _tag: "Idle" });
+// @ts-expect-error: a missing field
+SignIn.make(realm, { _tag: "Submitting" });
+
+// An event is one of the spec's, with its fields.
+signIn.send({ _tag: "Submit", op: "1", email: "a@b.c", password: "x" });
+// @ts-expect-error: no such event
+signIn.send({ _tag: "Logout" });
+// @ts-expect-error: a missing field
+signIn.send({ _tag: "Submit", op: "1" });
+// @ts-expect-error: a field of the wrong type
+signIn.send({ _tag: "Restart", extra: 1 });
+
+// send returns nothing to branch on; $last says what happened.
+expectType<Equal<ReturnType<typeof signIn.send>, undefined>>();
+
+// `new` is refused; make builds.
+// @ts-expect-error: the constructor takes a token no caller has
+new SignIn({});
+
+// transition is pure and typed.
+const step = SignIn.transition({ _tag: "Collecting" }, { _tag: "Restart" });
+if (step.kind === "to") {
+  expectType<Equal<typeof step.state, State>>();
+} else if (step.kind === "ignore") {
+  expectType<Equal<typeof step.reason, "stale" | "late" | "settled">>();
+} else {
+  expectType<Equal<typeof step.reason, "busy" | "inactive">>();
+}
+
+// A runner takes the spec's commands.
+Machine.attach(signIn, (command) => {
+  if (command._tag === "SendPassword") {
+    expectType<Equal<typeof command.password, string>>();
+  } else {
+    expectType<Equal<typeof command._tag, "SendCode">>();
+  }
+});
+export const scoped = Machine.attachScoped(signIn, (command) => Effect.log(command._tag));
+
+// The table: a cell for every state and event, nothing more.
+const small = Machine.spec({
+  states: { Off: {}, On: { level: Schema.Number } },
+  events: { Toggle: {}, Set: { level: Schema.Number } },
+  commands: { Beep: {} },
+  reject: ["off"],
+  ignore: ["same"],
+});
+
+Machine.definition(small, {
+  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
+  On: {
+    Toggle: Machine.handle({ to: ["Off"] }),
+    Set: Machine.handle({ to: ["On"], ignore: ["same"] }),
+  },
+});
+
+Machine.definition(small, {
+  // @ts-expect-error: a missing cell
+  Off: { Toggle: Machine.handle({ to: ["On"] }) },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+// @ts-expect-error: a missing state
+Machine.definition(small, {
+  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
+});
+
+Machine.definition(small, {
+  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  // @ts-expect-error: a state the spec does not declare
+  Dim: {},
+});
+
+Machine.definition(small, {
+  Off: {
+    Toggle: Machine.handle({ to: ["On"] }),
+    Set: Machine.reject("off"),
+    // @ts-expect-error: an event the spec does not declare
+    Kick: Machine.reject("off"),
+  },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+Machine.definition(small, {
+  // @ts-expect-error: a reason the spec does not declare
+  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("nope") },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+Machine.definition(small, {
+  // @ts-expect-error: a reject reason used as an ignore reason
+  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.ignore("off") },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+Machine.definition(small, {
+  // @ts-expect-error: a to that names no state
+  Off: { Toggle: Machine.handle({ to: ["Dim"] }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+Machine.definition(small, {
+  // @ts-expect-error: a command the spec does not declare
+  Off: { Toggle: Machine.handle({ to: ["On"], commands: ["Ring"] }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+});
+
+const smallDefinition = Machine.definition(small, {
+  Off: { Toggle: Machine.handle({ to: ["On"], commands: ["Beep"] }), Set: Machine.reject("off") },
+  On: {
+    Toggle: Machine.handle({ to: ["Off"] }),
+    Set: Machine.handle({ to: ["On"], ignore: ["same"] }),
+  },
+});
+
+// The behavior: exactly the handle cells, each handler narrowed.
+Machine(smallDefinition, {
+  Off: {
+    Toggle: (state, _event, kit) => {
+      expectType<Equal<typeof state, { readonly _tag: "Off" }>>();
+      return kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" });
+    },
+  },
+  On: {
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }),
+    Set: (state, event, kit) => {
+      expectType<Equal<typeof event, { readonly _tag: "Set"; readonly level: number }>>();
+      return state.level === event.level
+        ? kit.ignore("same")
+        : kit.to({ _tag: "On", level: event.level });
+    },
+  },
+});
+
+Machine(smallDefinition, {
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  // @ts-expect-error: a missing handler
+  On: { Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }) },
+});
+
+Machine(smallDefinition, {
+  Off: {
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }),
+    // @ts-expect-error: a handler for a reject cell
+    Set: (_state: never, _event: never, kit: never) => kit,
+  },
+  On: {
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }),
+    Set: (_state, _event, kit) => kit.ignore("same"),
+  },
+});
+
+Machine(smallDefinition, {
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  On: {
+    // @ts-expect-error: a move to a state the cell's to does not list
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 2 }),
+    Set: (_state, _event, kit) => kit.ignore("same"),
+  },
+});
+
+Machine(smallDefinition, {
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  On: {
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }),
+    // @ts-expect-error: a reason the cell does not list
+    Set: (_state, _event, kit) => kit.reject("off"),
+  },
+});
+
+Machine(smallDefinition, {
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  On: {
+    // @ts-expect-error: a command the cell does not list
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }, { _tag: "Beep" }),
+    Set: (_state, _event, kit) => kit.ignore("same"),
+  },
+});
+
+Machine(smallDefinition, {
+  Off: {
+    // @ts-expect-error: an outcome not built by the kit
+    Toggle: () => ({ kind: "to", state: { _tag: "Off" }, commands: [] }),
+  },
+  On: {
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }),
+    Set: (_state, _event, kit) => kit.ignore("same"),
+  },
+});
+
+void definition;

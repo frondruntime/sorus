@@ -118,6 +118,7 @@ Effect, `Stage.scoped` does both.
 | `@frondruntime/sorus-core` | The graph the other packages build on, with no runtime dependencies. For code that builds on the graph itself. |
 | `@frondruntime/sorus-form` | Forms whose Effect schemas are their validation: fields, groups, and lists stated in one class body, issues as codes, and a submit that holds the form. `effect` is a peer dependency. |
 | `@frondruntime/sorus-form-react` | `useForm`, `useField`, `usePartState`, `useSubmit`, `FormProvider`, and `useFormContext` for forms in React. |
+| `@frondruntime/sorus-machine` | Closed state machines: states, events, and commands as Effect schemas, a cell for every state and event, pure handlers, and a runner that does a move's work after it lands. `effect` is a peer dependency. Not published yet. |
 
 ## Install
 
@@ -238,6 +239,7 @@ each figure; the React Native figures predate the 0.2 core.
 | `packages/sorus-effect` | Sorus on Effect Schema: `Box.schema`, `Model.Schema`, `Model.decode`, and the Effect programs. |
 | `packages/sorus-react` | The hooks and `RealmProvider`. |
 | `packages/sorus-form`, `packages/sorus-form-react` | Forms on Effect Schema and their React hooks. |
+| `packages/sorus-machine` | Closed state machines on Effect Schema. Not published yet. |
 | `packages/sorus-bench` | Speed and conformance against alien-signals, MobX, and Legend State on Node and Hermes. Private. |
 | `apps/playground` | The demo app, and in `src/docs` the samples the site prints. |
 | `apps/site` | The documentation site, built from `docs/public`. |
