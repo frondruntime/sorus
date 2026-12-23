@@ -11,6 +11,18 @@ for everything derived from it, so every member is read with `read`. The
 package imports Effect and carries Sorus's version, in its 1.0 beta under
 the `next` dist-tag, `@frondruntime/sorus-form@next`.
 
+## Install
+
+Every package installs with `@next`: `latest` names an older line, which
+the peer range `^1.0.0-beta.1` does not accept. `sorus-form-react` adds the
+hooks, with React 19 or later as a peer dependency.
+
+```bash
+bun add @frondruntime/sorus@next @frondruntime/sorus-form@next effect
+bun add @frondruntime/sorus-react@next @frondruntime/sorus-form-react@next
+# or npm install, pnpm add, yarn add
+```
+
 ## Example
 
 A field is declared with a schema whose encoded side is the input, such as

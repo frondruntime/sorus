@@ -405,8 +405,8 @@ export const skills: ReadonlyArray<Skill> = [
       {
         file: "forms-react.md",
         page: "forms/forms.md",
-        sections: ["React", "Answers", "Errors"],
-        when: "the React hooks, every call and member a part answers, and every error the kit throws",
+        sections: ["Install", "React", "Answers", "Errors"],
+        when: "installing the packages, the React hooks, every call and member a part answers, and every error the kit throws",
       },
     ],
     neighbors: [
@@ -461,7 +461,7 @@ export const skills: ReadonlyArray<Skill> = [
       {
         file: "machines.md",
         page: "machines/machines.md",
-        sections: ["", "Example", "Rules"],
+        sections: ["", "Install", "Example", "Rules"],
         when: "declaring a machine, its table, its handlers, its runner, and what history may write back",
       },
       {

@@ -1,16 +1,26 @@
-# Machines: Example, Rules
+# Machines: Install, Example, Rules
 
 <!-- Generated in the Sorus repository (github.com/frondruntime/sorus) by scripts/skills/build.ts; a change goes there, not in this file. -->
-From docs/public/machines/machines.md, its sections "(introduction)", "Example", "Rules".
+From docs/public/machines/machines.md, its sections "(introduction)", "Install", "Example", "Rules".
 
-Sections: Example, Rules.
+Sections: Install, Example, Rules.
 
 `@frondruntime/sorus-machine` is a closed state machine on Sorus, built on
 Effect: the spec's states, events, and commands are Effect schemas, and the
 table names, for every state and every event, what may happen. A machine is
 plain state in a realm, so its state is read with `read` like any value,
 and only `send` moves it. The package imports Effect and carries Sorus's
-version.
+version, in its 1.0 beta under the `next` dist-tag.
+
+## Install
+
+Every package installs with `@next`: `latest` names an older line, which
+the peer range `^1.0.0-beta.1` does not accept.
+
+```bash
+bun add @frondruntime/sorus@next @frondruntime/sorus-machine@next effect
+# or npm install, pnpm add, yarn add
+```
 
 ## Example
 
