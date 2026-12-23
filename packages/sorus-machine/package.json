@@ -63,6 +63,5 @@
     "@frondruntime/sorus": "workspace:*",
     "@frondruntime/sorus-core": "workspace:*",
     "effect": "4.1.0"
-  },
-  "private": true
+  }
 }

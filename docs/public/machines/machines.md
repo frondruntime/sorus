@@ -8,8 +8,7 @@ Effect: the spec's states, events, and commands are Effect schemas, and the
 table names, for every state and every event, what may happen. A machine is
 plain state in a realm, so its state is read with `read` like any value,
 and only `send` moves it. The package imports Effect and carries Sorus's
-version. It is not published yet: its `package.json` keeps
-`"private": true` until its first release (ruling 92).
+version.
 
 ## Example
 
@@ -88,8 +87,9 @@ realm, for tests and tools.
   rejected event does not throw: it lands, with
   `{ kind: "reject", event, reason }` in `$last`, so a refusal is read the
   way a move is. A send inside a stage recipe throws
-  `sorus-machine/send-in-stage`: a stage previews writes, and a send asks
-  for work.
+  `sorus-machine/send-in-stage`: a stage can be dropped and replays its
+  recipe when applied, so a move there could report a state that never
+  lands. A machine moves around stages: send after the staged work lands.
 - A move that asks for commands throws `sorus-machine/no-runner` when no
   runner is attached, so a request for work is never lost silently.
 - A command reaches the runner once, after its update lands, outside any

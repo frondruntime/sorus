@@ -21,7 +21,6 @@
     "packages/sorus-core": {
       "package-name": "@frondruntime/sorus-core",
       "component": "sorus-core",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -29,7 +28,6 @@
     "packages/sorus": {
       "package-name": "@frondruntime/sorus",
       "component": "sorus",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -37,7 +35,6 @@
     "packages/sorus-effect": {
       "package-name": "@frondruntime/sorus-effect",
       "component": "sorus-effect",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -45,7 +42,6 @@
     "packages/sorus-react": {
       "package-name": "@frondruntime/sorus-react",
       "component": "sorus-react",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -53,7 +49,6 @@
     "packages/sorus-form": {
       "package-name": "@frondruntime/sorus-form",
       "component": "sorus-form",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -61,7 +56,6 @@
     "packages/sorus-form-react": {
       "package-name": "@frondruntime/sorus-form-react",
       "component": "sorus-form-react",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true
@@ -69,7 +63,6 @@
     "packages/sorus-machine": {
       "package-name": "@frondruntime/sorus-machine",
       "component": "sorus-machine",
-      "release-as": "1.0.0-beta.1",
       "versioning": "prerelease",
       "prerelease-type": "beta",
       "prerelease": true

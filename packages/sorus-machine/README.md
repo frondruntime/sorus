@@ -22,12 +22,11 @@ Schema, and no send can leave the declared table. It emphasizes:
 
 Unlike `@frondruntime/sorus`, this package needs Effect: `@frondruntime/sorus`
 and `effect` 4.1 or a later 4.x are peer dependencies. This package carries
-Sorus's version and is in its 1.0 beta. It is not published yet: its
-`package.json` is `"private": true` until it is released.
+Sorus's version and is in its 1.0 beta.
 
 ## Install
 
-Once it is published, the beta installs from the `next` dist-tag.
+The beta installs from the `next` dist-tag.
 
 | Package manager | Command |
 | --- | --- |
@@ -55,7 +54,7 @@ The rule for an agent writing code on this package, rule 14 of
 - **State that moves through named steps is a machine, from
   `@frondruntime/sorus-machine`: `class X extends Machine(definition,
   behavior) {}`, made by `X.make(realm, initial)`.** The package carries
-  Sorus's version and is built on Effect; it is not published yet. A machine
+  Sorus's version and is built on Effect. A machine
   is plain state: `$state` and `$last` are computed values read with `read`,
   and only `send` moves it.
   - Declare `Machine.spec({ states, events, commands, reject, ignore })`

@@ -1749,9 +1749,17 @@ there too.
     declared as a definition and a behavior, where a state or a transition
     the table does not declare cannot be represented). The package carries
     Sorus's version (ruling 90), is built on Effect like the forms, and
-    keeps `"private": true` until the owner releases it. Its page is
+    is published with the other six in the group's next release. Its page is
     `docs/public/machines/machines.md` and its rule is 14 of
     `packages/sorus/AGENTS.md`.
+    - **Release.** The package joins the `linked-versions` group in
+      `release-please-config.json` and publishes with the other six. The
+      per-package `release-as` that pinned `1.0.0-beta.1` (ruling 90) is
+      dropped from all seven, since that version shipped and a pin left in
+      place would ask for it again; a feature or a fix now moves the group
+      to `1.0.0-beta.2`. The machine's manifest entry starts at
+      `1.0.0-beta.1`, a version never published, so its first publish is
+      the group's next one.
     - **Shape.** `Machine.spec` takes Effect field schemas for each state,
       event, and command, and the reasons an event may be refused or
       skipped. `Machine.definition(spec, table)` takes a cell for every
@@ -1848,10 +1856,17 @@ there too.
       box of states written by hand, which leaves an undeclared transition
       representable; a handler that runs its own effects, which would run
       them again on replay.
-    - Limit: a send inside a stage recipe throws, so code that only
-      writes through a stage sends outside it. The machine keeps `send`
-      as its own method; `write.send` on the update's verbs, which would
-      lift the limit, was declined by the owner (test 2). No React hook, since `useValue(machine.$state)` reads
+    - **No send inside a stage, by design** (decided by the owner, test
+      2). A stage can be dropped, and its recipe runs again over the
+      realm's values when it is applied, so a move made there could
+      report a state that never lands and run its handler twice. The
+      machine moves around stages: a send is its own update, outside any
+      recipe, and code that writes only through a stage sends once its
+      work has landed. A send inside a recipe throws
+      `sorus-machine/send-in-stage`. `write.send` on the update's verbs,
+      which would carry a send into a stage, was declined by the owner;
+      the machine keeps `send` as its own method.
+    - Out: no React hook, since `useValue(machine.$state)` reads
       it; no hierarchical or parallel states, no delayed events, and no
       guard separate from the handler, each out until asked (test 5); the
       reply-to-attempt match is the application's field, not the

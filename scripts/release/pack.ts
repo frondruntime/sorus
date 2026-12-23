@@ -164,6 +164,7 @@ import { Box as SchemaBox } from "@frondruntime/sorus-effect";
 import { RealmProvider, useRealm, useValue } from "@frondruntime/sorus-react";
 import { Form, FormInvalidError } from "@frondruntime/sorus-form";
 import { useField, useForm } from "@frondruntime/sorus-form-react";
+import { Machine } from "@frondruntime/sorus-machine";
 
 const fail = (message: string): never => {
   throw new Error(message);
@@ -197,6 +198,9 @@ if (typeof Form.Class !== "function" || typeof FormInvalidError !== "function") 
 }
 if (typeof useField !== "function" || typeof useForm !== "function") {
   fail("sorus-form-react exports no hooks");
+}
+if (typeof Machine !== "function" || typeof Machine.spec !== "function") {
+  fail("sorus-machine exports no Machine module");
 }
 console.log("runtime ok");
 `;

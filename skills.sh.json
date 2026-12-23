@@ -29,7 +29,7 @@
     },
     {
       "title": "Machines",
-      "description": "State that moves through named steps, with @frondruntime/sorus-machine (unpublished).",
+      "description": "State that moves through named steps, with @frondruntime/sorus-machine (beta).",
       "skills": ["sorus-machines"]
     },
     {

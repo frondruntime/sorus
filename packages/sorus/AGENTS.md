@@ -350,7 +350,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 14. **State that moves through named steps is a machine, from
     `@frondruntime/sorus-machine`: `class X extends Machine(definition,
     behavior) {}`, made by `X.make(realm, initial)`.** The package carries
-    Sorus's version and is built on Effect; it is not published yet. A
+    Sorus's version and is built on Effect. A
     machine is plain state: `$state` and `$last` are computed values read
     with `read`, and only `send` moves it.
     - Declare `Machine.spec({ states, events, commands, reject, ignore })`

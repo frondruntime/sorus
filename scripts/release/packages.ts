@@ -91,8 +91,8 @@ export const releasePackages: ReadonlyArray<ReleasePackage> = [
   // A line of their own that release-please keeps at the core's version (ruling 90).
   releasePackage("sorus-form", "sorus-form", true, ["index", "internal/index"]),
   releasePackage("sorus-form-react", "sorus-form", true, ["index"]),
-  // Not published yet: packed for a release candidate alone, `"private": true` in its manifest.
-  releasePackage("sorus-machine", "sorus-machine", false, ["index"]),
+  // A line of its own that release-please keeps at the core's version (rulings 90 and 92).
+  releasePackage("sorus-machine", "sorus-machine", true, ["index"]),
 ];
 
 export const packageKeys = releasePackages.map((published) => published.key);

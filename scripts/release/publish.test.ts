@@ -18,7 +18,7 @@ const line = (version: string, formVersion: string, coreRange = `^${version}`) =
       const peers: Record<string, string> =
         released.key === "sorus-form-react"
           ? { "@frondruntime/sorus": coreRange, "@frondruntime/sorus-form": formVersion }
-          : released.key === "sorus-form"
+          : released.key === "sorus-form" || released.key === "sorus-machine"
             ? { "@frondruntime/sorus": coreRange }
             : released.key === "sorus-core"
               ? {}
@@ -30,6 +30,7 @@ test("each version line shares one version, and names another line by a caret ra
   const versions = Effect.runSync(checkManifests(line("0.3.1", "0.1.0-alpha.0")));
   expect(versions.get("sorus")).toBe("0.3.1");
   expect(versions.get("sorus-form")).toBe("0.1.0-alpha.0");
+  expect(versions.get("sorus-machine")).toBe("0.1.0-alpha.0");
   expect(distTagOf(versions.get("sorus-form") ?? "")).toBe("next");
 });
 

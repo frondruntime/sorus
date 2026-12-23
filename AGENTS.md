@@ -52,7 +52,7 @@ Frond and imports nothing from it.
   `useFormContext`, `useField`, `usePartState`, `useSubmit`), on the
   forms' line.
 - `packages/sorus-machine`: closed state machines, on Sorus's one version
-  line (ruling 92), `"private": true` until released. `src/spec.ts`
+  line (ruling 92). `src/spec.ts`
   `Machine.spec` and its decoders, `src/definition.ts` the cells and
   `Machine.definition`, `src/machine.ts` the class, `send`, the box's
   check, and the runner, `src/effect.ts` `Machine.attachScoped`,
