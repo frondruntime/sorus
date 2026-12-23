@@ -1848,10 +1848,10 @@ there too.
       box of states written by hand, which leaves an undeclared transition
       representable; a handler that runs its own effects, which would run
       them again on replay.
-    - Open (test 7): a send inside a stage recipe throws, so code that
-      only writes through a stage cannot send; `write.send` on the
-      update's verbs would lift it and is a change to the core's `write`,
-      left until a caller needs it in a stage. No React hook, since `useValue(machine.$state)` reads
+    - Limit: a send inside a stage recipe throws, so code that only
+      writes through a stage sends outside it. The machine keeps `send`
+      as its own method; `write.send` on the update's verbs, which would
+      lift the limit, was declined by the owner (test 2). No React hook, since `useValue(machine.$state)` reads
       it; no hierarchical or parallel states, no delayed events, and no
       guard separate from the handler, each out until asked (test 5); the
       reply-to-attempt match is the application's field, not the
