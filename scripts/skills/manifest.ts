@@ -85,10 +85,14 @@ export const skills: ReadonlyArray<Skill> = [
         skill: "sorus-forms",
         when: "a form: fields, validation, issue codes, and submit, with `@frondruntime/sorus-form`",
       },
+      {
+        skill: "sorus-machines",
+        when: "state that moves through named steps, and the work each step asks for, with `@frondruntime/sorus-machine`",
+      },
       { skill: "sorus-testing-and-errors", when: "a test of code on Sorus, or an error to trace" },
       { skill: "sorus-from-mobx", when: "code moving from MobX" },
     ],
-    budget: 125,
+    budget: 128,
     prompts: {
       loads: [
         "Which Sorus module holds the function that reads a value without tracking",

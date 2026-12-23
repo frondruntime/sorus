@@ -2149,6 +2149,8 @@ own `description` states.
 | `sorus-with-effect` | rule 4, the Effect bullets of rules 6, 7, 8, 12, and rule 9 | `effect/boxes`, `effect/classes`, `effect/collections`, `effect/equality`, `effect/programs` (two parts), `guides/live-data` ("With Effect") |
 | `sorus-stages-and-live-data` | rules 7, 8, 9 | `state/stages`, `state/lifecycles`, `guides/live-data`, `guides/async-state` |
 | `sorus-saving-and-history` | rules 11, 12 | `state/snapshots`, `guides/saving`, `state/changes` |
+| `sorus-forms` | rule 13 | `forms/forms` |
+| `sorus-machines` | rule 14 | `machines/machines` |
 | `sorus-testing-and-errors` | "In a test", "When it throws" | `guides/testing`, `effect/programs` ("Testing"), `reference/errors`, `guides/errors` |
 | `sorus-from-mobx` | "MobX habits that do not carry over" | `start/mobx` |
 

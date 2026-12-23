@@ -18,6 +18,9 @@ bun add @frondruntime/sorus
 dependency. `@frondruntime/sorus-effect` adds Effect Schema, with `effect` 4.1
 or a later 4.x as a peer dependency; `sorus` and `sorus-react` never import
 it, so an application without Effect never installs it.
+`@frondruntime/sorus-form` adds forms and `@frondruntime/sorus-machine` adds
+closed state machines; both are built on Effect
+([Forms](https://sorus.frondruntime.dev/docs/forms/forms.md), [Machines](https://sorus.frondruntime.dev/docs/machines/machines.md)).
 
 ```bash
 bun add @frondruntime/sorus @frondruntime/sorus-react

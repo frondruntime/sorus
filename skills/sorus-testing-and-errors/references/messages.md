@@ -289,7 +289,7 @@ The errors of `@frondruntime/sorus-machine`, listed with their reasons on
 | `sorus-machine: the handler of <State>.<Event> moved to "<State>", which its cell's to does not list` | `sorus-machine/undeclared-outcome` | A handler that moved to, asked for, or skipped or refused with something its cell does not list; also `asked for the command ...` and `returned ignore(...)`. |
 | `sorus-machine: the handler of <State>.<Event> returns an outcome its kit built` | `sorus-machine/handler-result` | A handler that returned a value its kit did not build. |
 | `sorus-machine: send runs inside a handler's send; ...` | `sorus-machine/send-in-send` | A `send` from inside a handler. Work goes in a command. |
-| `sorus-machine: send runs outside a stage recipe; ...` | `sorus-machine/send-in-stage` | A `send` inside a `Stage.update` recipe. |
+| `sorus-machine: send runs outside a stage recipe; ...` | `sorus-machine/send-in-stage` | A `send` inside a `Stage.update` recipe. A send beside an open stage, outside its recipe, lands at once and is not undone when the stage is dropped. |
 | `sorus-machine: <State>.<Event> asked for <Commands> and no runner is attached` | `sorus-machine/no-runner` | A move with commands while no runner is attached. The update is undone. |
 | `sorus-machine: attach takes a machine with no runner; ...` | `sorus-machine/runner-attached` | A second `attach` or `attachScoped` on one machine; `attachScoped` fails with it as a defect. |
 | `sorus-machine: only send writes a machine, ...` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a write to the machine's box from outside `send`, or a history write of a value the machine never held. |

@@ -75,9 +75,9 @@ mind while writing code.
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
       runner replies with `send`, and `onCrash` names the event a crashed
       command sends. Attach it before the first send that asks for a
-      command; never send inside a stage recipe. A reply carries the attempt
-      it answers, a field of the event and of the waiting state, and the
-      handler skips a stale one with `kit.ignore`.
+      command. A send in a stage recipe throws; one beside an open stage
+      outlives its drop. A reply carries its attempt, which the waiting
+      state also holds, and the handler skips a stale one with `kit.ignore`.
     - Never write the machine's box, keep its state in a second box, or
       track "loading" beside it: the waiting state is the loading flag. A
       refusal reads from `$last`, not from a throw.

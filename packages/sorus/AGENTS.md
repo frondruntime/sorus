@@ -43,6 +43,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
 | `Form`, from `@frondruntime/sorus-form` (rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
+| `Machine`, from `@frondruntime/sorus-machine` (rule 14; needs Effect) | `Machine(definition, behavior)`, `Machine.spec`, `Machine.definition`, `Machine.handle`, `Machine.ignore`, `Machine.reject`, `Machine.attach`, `Machine.attached`, `Machine.attachScoped` | | `machines/machines` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
@@ -70,6 +71,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | Load a request's answer, or a feed while it is observed | `Computed.fromPromise`, `Source.onObserved`, `Program.fromStream` | `sorus-stages-and-live-data` |
 | Save, restore, undo, or log every write | `read.snapshot`, `write.restore`, `Realm.onUpdate`, `write.revert` | `sorus-saving-and-history` |
 | Build a form: fields, validation, errors, submit | `Form.Class`, `Form.rules`, `useField`, `useSubmit` | `sorus-forms` |
+| Move state through named steps, and run the work a step asks for | `Machine.spec`, `Machine.definition`, `send`, `Machine.attach` | `sorus-machines` |
 | Test code on Sorus, or trace an error | `testRealm`, `record`, `isSorusError` | `sorus-testing-and-errors` |
 | Move code from MobX | the table under "MobX habits that do not carry over" | `sorus-from-mobx` |
 
@@ -368,9 +370,9 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
       runner replies with `send`, and `onCrash` names the event a crashed
       command sends. Attach it before the first send that asks for a
-      command; never send inside a stage recipe. A reply carries the attempt
-      it answers, a field of the event and of the waiting state, and the
-      handler skips a stale one with `kit.ignore`.
+      command. A send in a stage recipe throws; one beside an open stage
+      outlives its drop. A reply carries its attempt, which the waiting
+      state also holds, and the handler skips a stale one with `kit.ignore`.
     - Never write the machine's box, keep its state in a second box, or
       track "loading" beside it: the waiting state is the loading flag. A
       refusal reads from `$last`, not from a throw.

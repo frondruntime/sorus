@@ -39,6 +39,7 @@ const packages = [
   "@frondruntime/sorus/testing",
   "@frondruntime/sorus-form",
   "@frondruntime/sorus-form-react",
+  "@frondruntime/sorus-machine",
 ] as const;
 
 export async function loadNames(): Promise<Names> {
