@@ -52,16 +52,12 @@
     "test": "BUN_JSC_useConcurrentJIT=0 bun --conditions=source test ./test",
     "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit"
   },
-  "dependencies": {
-    "@frondruntime/sorus-core": "^1.0.0-beta.1"
-  },
   "peerDependencies": {
     "@frondruntime/sorus": "^1.0.0-beta.1",
     "effect": "^4.1.0"
   },
   "devDependencies": {
     "@frondruntime/sorus": "workspace:*",
-    "@frondruntime/sorus-core": "workspace:*",
     "effect": "4.1.0"
   }
 }

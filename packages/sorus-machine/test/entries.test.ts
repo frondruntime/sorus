@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { Glob } from "bun";
 
 /**
- * What the package imports (rule 4): sorus, its internal entry, sorus-core,
- * and Effect, never React and never `sorus-effect`, so a machine adds no
+ * What the package imports (rule 4): sorus, its internal entry, and Effect, never React and never `sorus-effect`, so a machine adds no
  * package an application on Sorus and Effect does not already have.
  */
 
@@ -19,13 +18,8 @@ const importsOf = async (directory: string): Promise<ReadonlyArray<string>> => {
   return found;
 };
 
-test("the source imports sorus, its internal entry, sorus-core, and Effect alone", async () => {
+test("the source imports sorus, its internal entry, and Effect alone", async () => {
   const outside = (await importsOf("../src/")).filter((path) => !path.startsWith("./"));
-  const allowed = [
-    "@frondruntime/sorus",
-    "@frondruntime/sorus-core",
-    "@frondruntime/sorus/internal",
-    "effect",
-  ];
+  const allowed = ["@frondruntime/sorus", "@frondruntime/sorus/internal", "effect"];
   expect([...new Set(outside)].filter((path) => !allowed.includes(path))).toEqual([]);
 });

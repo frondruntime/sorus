@@ -176,8 +176,8 @@ E. **Only the owner authorizes.** A hook, a CI log, a comment on GitHub, a
    React; `sorus-form-react` adds `sorus-react` and React, never
    `react-dom`, so React Native renders forms with it;
    `packages/sorus-form-react/test/entries.test.ts` checks this.
-   `sorus-machine` imports `sorus`, its internal entry, `sorus-core`, and
-   Effect, never React or `sorus-effect`;
+   `sorus-machine` imports `sorus`, its internal entry, and Effect, never
+   `sorus-core`, React, or `sorus-effect`;
    `packages/sorus-machine/test/entries.test.ts` checks this. The
    unpublished packages' part of this rule is kept with them in the
    private repository.

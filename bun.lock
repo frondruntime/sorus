@@ -193,12 +193,8 @@
     "packages/sorus-machine": {
       "name": "@frondruntime/sorus-machine",
       "version": "1.0.0-beta.1",
-      "dependencies": {
-        "@frondruntime/sorus-core": "^1.0.0-beta.1",
-      },
       "devDependencies": {
         "@frondruntime/sorus": "workspace:*",
-        "@frondruntime/sorus-core": "workspace:*",
         "effect": "4.1.0",
       },
       "peerDependencies": {
