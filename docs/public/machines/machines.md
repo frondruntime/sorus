@@ -88,8 +88,10 @@ realm, for tests and tools.
   `{ kind: "reject", event, reason }` in `$last`, so a refusal is read the
   way a move is. A send inside a stage recipe throws
   `sorus-machine/send-in-stage`: a stage can be dropped and replays its
-  recipe when applied, so a move there could report a state that never
-  lands. A machine moves around stages: send after the staged work lands.
+  recipe when applied, so a move there would report a state that never
+  lands. A machine moves around stages: a send beside an open stage lands
+  at once and stays when the stage is dropped, so a move that must follow
+  the staged work is sent after the stage is applied.
 - A move that asks for commands throws `sorus-machine/no-runner` when no
   runner is attached, so a request for work is never lost silently.
 - A command reaches the runner once, after its update lands, outside any

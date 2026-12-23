@@ -1858,12 +1858,14 @@ there too.
       them again on replay.
     - **No send inside a stage, by design** (decided by the owner, test
       2). A stage can be dropped, and its recipe runs again over the
-      realm's values when it is applied, so a move made there could
-      report a state that never lands and run its handler twice. The
-      machine moves around stages: a send is its own update, outside any
-      recipe, and code that writes only through a stage sends once its
-      work has landed. A send inside a recipe throws
-      `sorus-machine/send-in-stage`. `write.send` on the update's verbs,
+      realm's values when it is applied, so a move made in a recipe would
+      report a state that never lands, or ask twice for its commands. A
+      send inside a recipe throws `sorus-machine/send-in-stage`. The
+      machine moves around stages: a send beside an open stage, visible
+      or not, is its own update; it lands at once, its commands go to the
+      runner then, and dropping the stage later leaves the move in place
+      (tested). Code whose move must follow the staged work sends after
+      the stage is applied. `write.send` on the update's verbs,
       which would carry a send into a stage, was declined by the owner;
       the machine keeps `send` as its own method.
     - Out: no React hook, since `useValue(machine.$state)` reads

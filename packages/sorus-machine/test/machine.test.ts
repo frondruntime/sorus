@@ -512,6 +512,28 @@ describe("history writes", () => {
     expect(signIn.peek()).toEqual({ _tag: "Collecting" });
   });
 
+  test("a send beside an open stage lands at once and stays when the stage is dropped", () => {
+    for (const visible of [false, true]) {
+      using realm = testRealm();
+      const signIn = SignIn.make(realm, { _tag: "Collecting" });
+      const count = Box.make(realm, 0);
+      const delivered: Array<string> = [];
+      const detach = Machine.attach(signIn, (command) => {
+        delivered.push(command._tag);
+      });
+      const stage = Stage.make(realm, { visible });
+      Stage.update(stage, (read, write) => write(count, read(count) + 1));
+      signIn.send(submit);
+      expect(signIn.peek()).toEqual({ _tag: "Submitting", op: "op-1" });
+      expect(delivered).toEqual(["SendPassword"]);
+      Stage.drop(stage);
+      expect(Source.peek(count)).toBe(0);
+      expect(signIn.peek()).toEqual({ _tag: "Submitting", op: "op-1" });
+      expect(delivered).toEqual(["SendPassword"]);
+      detach();
+    }
+  });
+
   test("snapshot and restore refuse a machine, naming the limit", () => {
     using realm = testRealm();
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
