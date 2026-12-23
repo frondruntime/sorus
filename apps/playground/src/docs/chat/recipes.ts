@@ -27,9 +27,8 @@ interface TimeFormat {
 
 class Clock extends Context.Service<Clock, TimeFormat>()("chat/Clock") {}
 
-const $timeZone = Box.make(app, "UTC", { name: "timeZone" });
-
-const clock: TimeFormat = {
+// The setting comes from the caller, so each realm passes its own box.
+const makeClock = ($timeZone: Box<string>): TimeFormat => ({
   format: (read, at) =>
     new Date(at).toLocaleTimeString("en-US", {
       timeZone: read($timeZone),
@@ -37,7 +36,7 @@ const clock: TimeFormat = {
       minute: "2-digit",
       hourCycle: "h23",
     }),
-};
+});
 
 class Reminder extends Model.Schema<Reminder>("Reminder")({
   $text: Model.boxField(Schema.String),
@@ -50,7 +49,8 @@ class Reminder extends Model.Schema<Reminder>("Reminder")({
   );
 }
 
-const decodeReminder = Model.decode(app, Reminder, Context.make(Clock, clock));
+const $timeZone = Box.make(app, "UTC", { name: "timeZone" });
+const decodeReminder = Model.decode(app, Reminder, Context.make(Clock, makeClock($timeZone)));
 // #endregion
 
 // #region sdk
@@ -79,8 +79,8 @@ export {
   $timeZone,
   type ChatApi,
   Clock,
-  clock,
   decodeReminder,
+  makeClock,
   makeQuote,
   type PriceFeed,
   Reminder,

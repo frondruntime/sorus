@@ -13,9 +13,9 @@ mistakes it avoids next to it.
 A request library owns when to ask, retry, and refetch; Sorus holds the
 answer. A value a screen loads while it is shown is `Computed.fromPromise`
 ([Async state](async-state.md)). A list a refetch replaces goes through
-`write.replaceAll` or `Collection.reconcile`, so an unchanged row keeps its
-object and reruns no reader ([Live data](live-data.md)). Data checked
-against a schema decodes into a model with `Model.decode`, and a refetch
+`write.replaceAll` on a collection made with `equals`, or
+`Collection.reconcile`, so an unchanged row keeps its object and reruns
+no reader ([Live data](live-data.md)). Data checked against a schema decodes into a model with `Model.decode`, and a refetch
 restores into the held model with `Model.restore`
 ([Classes](https://sorus.frondruntime.dev/docs/effect/classes.md)).
 
@@ -29,7 +29,8 @@ restores into the held model with `Model.restore`
 ## Change server data
 
 Send the change, then write the server's answer. A request that fails has
-written nothing, so there is nothing to undo.
+written nothing to the realm, so there is nothing to undo; one that timed out
+may still have changed the server, so refetch and restore to learn what it kept.
 
 ```ts
 import { Model } from "@frondruntime/sorus-effect";
@@ -54,7 +55,8 @@ which a failure takes off ([Stages](stages.md)).
 | Pitfall | Instead |
 | --- | --- |
 | Writing the guess, then writing the old value back on failure | A visible stage: `Stage.drop` takes the guess off, and a write made meanwhile by someone else stays. |
-| Writing the guess as the final value | Restore the server's answer: it holds what the server kept, such as a trimmed text or a new time. |
+| Writing the guess as the final value | Restore the server's answer: it holds what the server kept, such as a trimmed text. |
+| Two edits of one item in flight at once | Answers restore in arrival order, so an older answer can land last: allow one save at a time per item, or have the server refuse a stale revision. |
 
 ## Give a model a service
 
@@ -75,9 +77,8 @@ interface TimeFormat {
 
 class Clock extends Context.Service<Clock, TimeFormat>()("chat/Clock") {}
 
-const $timeZone = Box.make(app, "UTC", { name: "timeZone" });
-
-const clock: TimeFormat = {
+// The setting comes from the caller, so each realm passes its own box.
+const makeClock = ($timeZone: Box<string>): TimeFormat => ({
   format: (read, at) =>
     new Date(at).toLocaleTimeString("en-US", {
       timeZone: read($timeZone),
@@ -85,7 +86,7 @@ const clock: TimeFormat = {
       minute: "2-digit",
       hourCycle: "h23",
     }),
-};
+});
 
 class Reminder extends Model.Schema<Reminder>("Reminder")({
   $text: Model.boxField(Schema.String),
@@ -98,13 +99,14 @@ class Reminder extends Model.Schema<Reminder>("Reminder")({
   );
 }
 
-const decodeReminder = Model.decode(app, Reminder, Context.make(Clock, clock));
+const $timeZone = Box.make(app, "UTC", { name: "timeZone" });
+const decodeReminder = Model.decode(app, Reminder, Context.make(Clock, makeClock($timeZone)));
 ```
 
 | Pitfall | Instead |
 | --- | --- |
 | A service that captures a setting the user can change | Methods that take `read` and read the setting from a box. A model keeps its first service for life, and `Model.restore` does not write it ([Classes](https://sorus.frondruntime.dev/docs/effect/classes.md)). |
-| A module-level singleton the model imports | `Model.context(Service)`, provided at decode, so a test provides another. |
+| A module-level singleton the model imports | `Model.context(Service)`, provided at decode, so a test provides another. A service that reads a box takes it from the caller, since a box belongs to one realm. |
 
 ## Wrap a third-party client
 
