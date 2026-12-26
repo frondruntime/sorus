@@ -17,6 +17,10 @@ import {
 import type { Spec, SpecTypes } from "./spec.ts";
 
 /** What `Machine.check` takes besides the definition. */
+// JSON.stringify throws on a bigint, which a JavaScript caller can pass.
+const shown = (value: unknown): string =>
+  typeof value === "bigint" ? `${value}n` : String(JSON.stringify(value));
+
 export interface CheckOptions<State extends string, Event extends string> {
   /** The state a machine is made in. */
   readonly initial: State;
@@ -100,9 +104,7 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
   }
   const { initial, final, crashed } = options as CheckOptions<string, string>;
   if (typeof initial !== "string" || !spec.stateTags.includes(initial)) {
-    throw checkError(
-      `takes as initial a state the spec declares; ${JSON.stringify(initial)} is not one`,
-    );
+    throw checkError(`takes as initial a state the spec declares; ${shown(initial)} is not one`);
   }
   if (!Array.isArray(final) || final.length === 0) {
     throw checkError("takes final as a non-empty array of states");
@@ -112,9 +114,7 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
   }
   for (const state of final) {
     if (typeof state !== "string" || !spec.stateTags.includes(state)) {
-      throw checkError(
-        `takes in final only states the spec declares; ${JSON.stringify(state)} is not one`,
-      );
+      throw checkError(`takes in final only states the spec declares; ${shown(state)} is not one`);
     }
   }
   if (!isPlainObject(crashed)) {
@@ -128,7 +128,7 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
     }
     if (typeof event !== "string" || !spec.eventTags.includes(event)) {
       throw checkError(
-        `takes at crashed.${state} an event the spec declares; ${JSON.stringify(event)} is not one`,
+        `takes at crashed.${state} an event the spec declares; ${shown(event)} is not one`,
       );
     }
   }
