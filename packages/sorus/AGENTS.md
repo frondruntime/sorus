@@ -43,7 +43,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
 | `Source` | `Source.peek`, `Source.observe`, `Source.onObserved`, `Source.inspect` | `Source.observeScoped` | `state/boxes`, `state/lifecycles` |
 | `Program` | | `Program.watchScoped`, `Program.changes`, `Program.updates`, `Program.fromStream`, `Program.fromEffect`, `Program.whileObserved` | `effect/programs` |
 | `Form`, from `@frondruntime/sorus-form` (rule 13; needs Effect) | `Form.Class`, `Form.rules`, `Form.field`, `Form.group`, `Form.list`, `Form.dependencies`, `Form.checkEffect`, `Form.bind`, `Form.NumberInput`, `Form.DateInput`, `Form.dispose`, `Form.status` | | `forms/forms` |
-| `Machine`, from `@frondruntime/sorus-machine` (rule 14; needs Effect) | `Machine(definition, behavior)`, `Machine.spec`, `Machine.definition`, `Machine.handle`, `Machine.ignore`, `Machine.reject`, `Machine.attach`, `Machine.attached`, `Machine.attachScoped` | | `machines/machines` |
+| `Machine`, from `@frondruntime/sorus-machine` (rule 14; needs Effect) | `Machine(definition, behavior)`, `Machine.spec`, `Machine.definition`, `Machine.handle`, `Machine.ignore`, `Machine.reject`, `Machine.attach`, `Machine.attached`, `Machine.attachScoped`, `Machine.check` | | `machines/machines` |
 
 | Handed out | Calls | Page |
 | --- | --- | --- |
@@ -359,7 +359,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       a cell for every state and event: `Machine.ignore(reason)`,
       `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
       commands, ignoreCommands })`. An impossible pair is `ignore` with a
-      reason, never left out or a do-nothing handler.
+      reason, never left out or a do-nothing handler. Write the table in literals with no spread, and test it with `Machine.check`.
     - `behavior` holds a handler for every handle cell and no other. A
       handler is pure: it returns `kit.to(state, ...commands)`,
       `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
@@ -369,7 +369,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       `Machine.attach(machine, run)` attaches, or
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
       runner replies with `send`, and `onCrash` names the event a crashed
-      command sends. Attach it outside any update, before the first send that asks for a
+      command sends, or an interruption unless the runner detaches. Attach it outside any update, before the first send that asks for a
       command. A send in a stage recipe throws; one beside an open stage
       outlives its drop. A reply carries its attempt, which the waiting
       state also holds, and the handler skips a stale one with `kit.ignore`.

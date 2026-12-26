@@ -4,7 +4,16 @@ import { expect, test } from "bun:test";
 import { Source } from "@frondruntime/sorus";
 import { Machine } from "@frondruntime/sorus-machine";
 import { Effect } from "effect";
-import { detach, runSignIn, scopedSignIn, signIn, status, step, submit } from "./machines.ts";
+import {
+  detach,
+  runSignIn,
+  SignIn,
+  scopedSignIn,
+  signIn,
+  status,
+  step,
+  submit,
+} from "./machines.ts";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -41,3 +50,15 @@ test("the scoped runner answers while its scope is open, and detaches when it cl
   // Closed scope: another runner may attach.
   Machine.attach(scopedSignIn, () => undefined)();
 });
+
+// #region check
+test("the sign-in table is closed", () => {
+  expect(
+    Machine.check(SignIn.definition, {
+      initial: "Collecting",
+      final: ["SignedIn"],
+      crashed: { Submitting: "Failed" },
+    }),
+  ).toEqual({ unreachable: [], stuck: [], waitsForever: [] });
+});
+// #endregion

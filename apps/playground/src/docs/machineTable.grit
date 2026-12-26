@@ -1,0 +1,49 @@
+language js
+
+// The shape of a sorus-machine table: every cell written out where the table is declared.
+// A Biome plugin: list this file under "plugins" in biome.json.
+or {
+  `Machine.definition($spec, $table)` where {
+    $table <: not JsObjectExpression(),
+    register_diagnostic(span=$table, message="sorus-machine: write the table inline, as an object literal.")
+  },
+  `Machine.definition($spec, $table)` where {
+    $table <: contains or {
+      JsSpread(),
+      JsComputedMemberName()
+    } as $hidden,
+    register_diagnostic(span=$hidden, message="sorus-machine: write every cell of the table out, with literal keys and no spread.")
+  },
+  `Machine.$cell($reason)` where {
+    $cell <: or {
+      `ignore`,
+      `reject`
+    },
+    $reason <: not JsStringLiteralExpression(),
+    register_diagnostic(span=$reason, message="sorus-machine: name the reason as a string literal.")
+  },
+  `Machine.handle($options)` where {
+    $options <: not JsObjectExpression(),
+    register_diagnostic(span=$options, message="sorus-machine: write Machine.handle's options inline, as an object literal.")
+  },
+  `Machine.handle($options)` where {
+    $options <: JsObjectExpression(),
+    $options <: contains or {
+      JsIdentifierExpression(),
+      JsTemplateExpression(),
+      JsStaticMemberExpression(),
+      JsComputedMemberExpression(),
+      JsCallExpression(),
+      JsSpread(),
+      JsComputedMemberName(),
+      JsConditionalExpression(),
+      JsLogicalExpression(),
+      JsBinaryExpression()
+    } as $value,
+    register_diagnostic(span=$value, message="sorus-machine: list states, commands, and reasons in Machine.handle as arrays of string literals.")
+  },
+  `const $pattern = Machine` where {
+    $pattern <: JsObjectBindingPattern(),
+    register_diagnostic(span=$pattern, message="sorus-machine: call Machine.handle, Machine.ignore, and Machine.reject on Machine, not destructured.")
+  }
+}

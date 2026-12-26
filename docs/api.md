@@ -1860,8 +1860,9 @@ there too.
       fiber. `onCrash` is required and answers the event a failed or dead
       command sends, so a crash does not leave the state waiting (test 1);
       a throw in it goes to `onError`. Running commands are interrupted
-      when the scope closes or the realm is disposed, and an interrupted
-      one sends nothing (test 4, ruling 49). A scope already closed fails
+      when the scope closes or the realm is disposed, and a command that
+      detach interrupts sends nothing (test 4, ruling 49); any other
+      interruption is a crash (ruling 93). A scope already closed fails
       with `sorus-machine/scope-closed` before it takes a pending command,
       which the closed scope would otherwise interrupt at once (test 1). The bare `Machine.attach`
       keeps a plain callback: a synchronous runner's throw is reported and
@@ -1901,6 +1902,65 @@ there too.
       guard separate from the handler, each out until asked (test 5); the
       reply-to-attempt match is the application's field, not the
       machine's.
+
+93. **A machine's interruptions, and `Machine.check`** (2026-12-26).
+    Two changes to ruling 92's package, and a rule on how its tables are
+    written.
+    - **An interruption while the runner stays attached is a crash**
+      (bug, ruling 67). `Machine.attachScoped` sent nothing for any
+      command whose cause held only interruptions, so `Effect.interrupt`
+      in `run`, or a join of a fiber something else interrupted, left
+      the state waiting while the runner was still attached, which ruling
+      92's `onCrash` exists to prevent ("so a crash does not leave the
+      state waiting"). Now the runner stays silent only while it detaches:
+      its scope's finalizer and `Realm.dispose` set a flag before they
+      interrupt the fibers, and an interruption-only cause with the flag
+      set sends nothing; every other cause goes to `onCrash`. Ruling 49's
+      reason holds for the detach: a closed scope is the caller's own
+      stop, and a reply then would reach a machine no runner serves
+      (test 1). Alternative: send `onCrash` for every interruption,
+      the detach included, which answers a scope the caller closed with a
+      failure event (test 4).
+    - **`Machine.check(definition, { initial, final, crashed })`** answers
+      `{ unreachable, stuck, waitsForever }`, frozen arrays of states in
+      the spec's order, each empty for a closed machine, so a test asserts
+      it. It reads the definition alone. The table's types refuse an
+      undeclared cell or move, but not a state no path enters, a state
+      with no path to an end, or a waiting state whose crash event does
+      not end the wait; each is a fault a table written by hand can hold, and
+      the check reads them in one call (test 1). A path follows the `to`
+      of handle cells, since a cell's `to` and `commands` are a ceiling on
+      what its handler does: a required-command type, which would make a
+      cell's commands a floor, was the alternative, rejected because the
+      check finds the same gap without a second meaning for `commands`
+      (test 5). Decisions taken:
+      - (a) A waiting state that `crashed` leaves out is in
+        `waitsForever`, so a new waiting state fails the test until its
+        crash event is named. Alternative: skip it, which passes a table
+        nobody checked (test 1).
+      - (b) A crash event ends the wait when its cell is a handle cell
+        that may move to a state that does not wait, or may ask for
+        commands again (`commands` or `ignoreCommands`). An `ignore` or
+        `reject` cell, or moves only among waiting states with no
+        commands, waits for a reply no runner was asked for (test 1).
+      - (c) A `crashed` key that is not a waiting state, a value that is
+        not a declared event, an undeclared `initial` or `final` state,
+        and an empty or repeated `final` throw `sorus-machine/check`,
+        since each is a typo the result would hide (test 2).
+      - (d) Each list judges every state on its own: an unreachable state
+        with no path to `final` is in both `unreachable` and `stuck`.
+        Alternative: leave unreachable states out of `stuck`, which
+        hides a second fault once the first is fixed (test 7, open).
+    - **The table's shape is a docs rule with a Biome plugin, not a
+      package.** The machines page states the shape (a literal table with
+      no spread or computed key, string-literal reasons, literal
+      `Machine.handle` options, `Machine` not destructured) and prints a
+      GritQL file to copy into a project's `biome.json`; a playground test
+      runs it against the samples and each refused shape. A published lint
+      package was the alternative, a second release line for a few
+      patterns that differ between linters (test 5).
+    - Cost: none on a hot path. The interruption fix adds one closure
+      flag read when a command ends; `Machine.check` runs only when called.
 
 ## Build slices
 

@@ -1987,8 +1987,18 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
   each command's Effect into a `FiberSet` of the caller's scope. A failure
   or defect calls the required `onCrash`, and its event is sent, so a crash
   answers the waiting state; a throw there goes to `onError`. Closing the
-  scope detaches the runner, then interrupts the fibers still running; an
-  interrupted command sends nothing.
+  scope detaches the runner, then interrupts the fibers still running; a
+  command interrupted by that detach, or by `Realm.dispose`, sends nothing.
+  A flag the detach sets first tells the two apart: an interruption with
+  the flag unset, such as `Effect.interrupt` in `run`, still leaves a
+  waiting state, so it goes to `onCrash` as a failure does (ruling 93).
+- **The check.** `Machine.check` (`check.ts`) reads the definition alone.
+  It walks the `to` of handle cells forward from `initial` for
+  `unreachable` and backward from `final` for `stuck`, and for each
+  waiting state reads the cell of its crash event: a handle cell that may
+  leave the waiting states or ask for commands again ends the wait, and
+  anything else is `waitsForever`. It costs one pass over the table per
+  call and nothing at run time.
 - **Cost.** One box and two computed values per machine; one decode of the
   event, the state, and each command per send; one `Realm.onUpdate`
   listener while a runner is attached. The core is unchanged, so a realm

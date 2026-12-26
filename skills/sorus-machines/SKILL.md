@@ -1,13 +1,13 @@
 ---
 name: sorus-machines
-description: "Use when state moves through named steps on Sorus with @frondruntime/sorus-machine, built on Effect: Machine.spec, Machine.definition, the Machine class, make, send, $state, $last, commands, and the runner Machine.attach or Machine.attachScoped. For a plain flag or a box use sorus-state."
+description: "Use when state moves through named steps on Sorus with @frondruntime/sorus-machine, built on Effect: Machine.spec, Machine.definition, the Machine class, make, send, $state, $last, commands, the runner Machine.attach or attachScoped, and Machine.check. For a plain flag or a box use sorus-state."
 ---
 
 <!-- Generated in the Sorus repository (github.com/frondruntime/sorus) by scripts/skills/build.ts; a change goes there, not in this file. -->
 
 # Machines on Sorus
 
-Declares a closed state machine whose states, events, and commands are Effect schemas, fills a cell for every state and event, writes a pure handler for each cell that moves, and attaches the runner that does the work a move asks for, through `@frondruntime/sorus-machine`.
+Declares a closed state machine whose states, events, and commands are Effect schemas, fills a cell for every state and event, writes a pure handler for each cell that moves, attaches the runner that does the work a move asks for, and checks the table with `Machine.check`, through `@frondruntime/sorus-machine`.
 
 ## Every skill assumes
 
@@ -64,7 +64,7 @@ mind while writing code.
       a cell for every state and event: `Machine.ignore(reason)`,
       `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
       commands, ignoreCommands })`. An impossible pair is `ignore` with a
-      reason, never left out or a do-nothing handler.
+      reason, never left out or a do-nothing handler. Write the table in literals with no spread, and test it with `Machine.check`.
     - `behavior` holds a handler for every handle cell and no other. A
       handler is pure: it returns `kit.to(state, ...commands)`,
       `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
@@ -74,7 +74,7 @@ mind while writing code.
       `Machine.attach(machine, run)` attaches, or
       `Machine.attachScoped(machine, { run, onCrash })` with Effect; the
       runner replies with `send`, and `onCrash` names the event a crashed
-      command sends. Attach it outside any update, before the first send that asks for a
+      command sends, or an interruption unless the runner detaches. Attach it outside any update, before the first send that asks for a
       command. A send in a stage recipe throws; one beside an open stage
       outlives its drop. A reply carries its attempt, which the waiting
       state also holds, and the handler skips a stale one with `kit.ignore`.
@@ -92,7 +92,7 @@ Open a file under `references/` when its condition holds.
 | File | Read when |
 | --- | --- |
 | [machines.md](references/machines.md) | declaring a machine, its table, its handlers, its runner, and what history may write back |
-| [machines-answers.md](references/machines-answers.md) | every call and member a machine answers, and the runner as a scoped Effect |
+| [machines-answers.md](references/machines-answers.md) | checking a table with Machine.check, the table-shape lint rule, every call and member a machine answers, and the runner as a scoped Effect |
 
 ## Another skill applies
 
