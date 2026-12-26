@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0-beta.2](https://github.com/frondruntime/sorus/compare/sorus-form-v1.0.0-beta.1...sorus-form-v1.0.0-beta.2) (2026-12-26)
+
+
+### Miscellaneous Chores
+
+* **sorus-form:** Synchronize sorus versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from ^1.0.0-beta.1 to ^1.0.0-beta.2
+  * devDependencies
+    * @frondruntime/sorus bumped to 1.0.0-beta.2
+    * @frondruntime/sorus-core bumped to 1.0.0-beta.2
+  * peerDependencies
+    * @frondruntime/sorus bumped from ^1.0.0-beta.1 to ^1.0.0-beta.2
+
 ## [1.0.0-beta.1](https://github.com/frondruntime/sorus/compare/sorus-form-v1.0.0-beta.0...sorus-form-v1.0.0-beta.1) (2026-12-22)
 
 

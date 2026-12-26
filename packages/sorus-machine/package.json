@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-machine",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Closed state machines on Sorus: a declared table of states, events, and commands, checked by Effect schemas, that no send can leave.",
   "license": "MIT",
   "author": {
@@ -53,7 +53,7 @@
     "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@frondruntime/sorus": "^1.0.0-beta.1",
+    "@frondruntime/sorus": "^1.0.0-beta.2",
     "effect": "^4.1.0"
   },
   "devDependencies": {
