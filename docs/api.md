@@ -1915,8 +1915,9 @@ there too.
       92's `onCrash` exists to prevent ("so a crash does not leave the
       state waiting"). Now the runner stays silent only while it detaches:
       its scope's finalizer and `Realm.dispose` set a flag before they
-      interrupt the fibers, and an interruption-only cause with the flag
-      set sends nothing; every other cause goes to `onCrash`. The runner
+      interrupt the fibers, and a cause with an interruption and the flag
+      set sends nothing, its failure or defect from a cleanup going to the
+      realm's `onError`; every other cause goes to `onCrash`. The runner
       reads the fiber's exit, not a catch, since an interrupt from outside
       the fiber skips a catch. Ruling 49's
       reason holds for the detach: a closed scope is the caller's own

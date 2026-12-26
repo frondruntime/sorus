@@ -105,9 +105,19 @@ export const attachScoped = <
             // skips a catch, and only the exit sees it.
             Effect.suspend(() => runner.run(command)).pipe(
               Effect.onExit((exit) =>
-                Exit.isSuccess(exit) || (detaching && Cause.hasInterruptsOnly(exit.cause))
-                  ? Effect.void
-                  : Effect.sync(() => crashed(command, exit.cause)),
+                Effect.sync(() => {
+                  if (Exit.isSuccess(exit)) {
+                    return;
+                  }
+                  const cause = exit.cause;
+                  if (!(detaching && Cause.hasInterrupts(cause))) {
+                    crashed(command, cause);
+                  } else if (Cause.hasFails(cause) || Cause.hasDies(cause)) {
+                    // The detach interrupted it, and its cleanup failed too:
+                    // nothing is sent, and the failure is not lost.
+                    reportAside(realm, Cause.squash(cause));
+                  }
+                }),
               ),
               Effect.catchCause(() => Effect.void),
             ),

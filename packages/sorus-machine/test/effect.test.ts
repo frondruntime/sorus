@@ -114,6 +114,7 @@ describe("Machine.attachScoped", () => {
       using realm = testRealm();
       const signIn = SignIn.make(realm, { _tag: "Collecting" });
       const crashes: Array<boolean> = [];
+      const crash = Deferred.makeUnsafe<void>();
       await Effect.runPromise(
         Effect.scoped(
           Effect.gen(function* () {
@@ -121,11 +122,14 @@ describe("Machine.attachScoped", () => {
               run: () => run,
               onCrash: (command, cause) => {
                 crashes.push(Cause.hasInterruptsOnly(cause));
+                Deferred.doneUnsafe(crash, Exit.void);
                 return { _tag: "Failed" as const, op: opOf(command), error: "interrupted" };
               },
             });
             signIn.send(submit);
-            yield* Effect.sleep("20 millis");
+            // Signaled inside onCrash; one yield lets its event be sent.
+            yield* Deferred.await(crash).pipe(Effect.timeout("2 seconds"));
+            yield* Effect.yieldNow;
             // The runner is still attached here.
             expect(Machine.attached(signIn)).toBe(true);
             expect(signIn.peek()).toEqual({ _tag: "Collecting", error: "interrupted" });
@@ -269,5 +273,44 @@ describe("Machine.attachScoped", () => {
     // The interruption the dispose causes is the runner detaching: onCrash is not called.
     expect(crashes).toBe(0);
     await Effect.runPromise(Scope.close(scope, Exit.void));
+  });
+  test("a cleanup that fails while the runner detaches calls no onCrash and goes to onError", async () => {
+    for (const detach of ["scope", "dispose"] as const) {
+      const errors: Array<unknown> = [];
+      const realm = Realm.make({ onError: (error) => errors.push(error) });
+      let crashes = 0;
+      const signIn = SignIn.make(realm, { _tag: "Collecting" });
+      const scope = Effect.runSync(Scope.make());
+      const started = Effect.runSync(Deferred.make<void>());
+      await Effect.runPromise(
+        Machine.attachScoped(signIn, {
+          run: () =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.onInterrupt(() => Effect.die("cleanup")),
+            ),
+          onCrash: () => {
+            crashes++;
+            return undefined;
+          },
+        }).pipe(Scope.provide(scope)),
+      );
+      signIn.send(submit);
+      await Effect.runPromise(Deferred.await(started));
+      if (detach === "scope") {
+        await Effect.runPromise(Scope.close(scope, Exit.void));
+      } else {
+        Realm.dispose(realm);
+      }
+      await Effect.runPromise(Effect.sleep("10 millis"));
+      expect(crashes).toBe(0);
+      expect(signIn.peek()._tag).toBe("Submitting");
+      expect(errors).toEqual(["cleanup"]);
+      if (detach === "scope") {
+        Realm.dispose(realm);
+      } else {
+        await Effect.runPromise(Scope.close(scope, Exit.void));
+      }
+    }
   });
 });

@@ -165,7 +165,8 @@ the realm's `onError`. Closing the scope detaches the runner and
 interrupts the commands still running; so does `Realm.dispose`. A command
 interrupted by that detach sends nothing and `onCrash` is not called, so
 its state stays waiting until the application sends the reply or a
-`Restart` its table declares. A runner
+`Restart` its table declares; a failure or defect its cleanup adds goes to
+the realm's `onError`. A runner
 already attached fails the effect with the defect
 `sorus-machine/runner-attached`, a runner without `run` and `onCrash`
 with `sorus-machine/runner`, and a scope already closed with
