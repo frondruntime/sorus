@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Realm, type SorusUsageError } from "@frondruntime/sorus";
 import { testRealm } from "@frondruntime/sorus/testing";
-import { Cause, Deferred, Effect, Exit, Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Scope } from "effect";
 import { Machine } from "../src/index.ts";
 import { opOf, SignIn } from "./signin.ts";
 
@@ -93,6 +93,43 @@ describe("Machine.attachScoped", () => {
       ),
     );
     expect(causes).toEqual(["boom", "offline"]);
+  });
+
+  test("an interruption while the runner stays attached sends onCrash's event", async () => {
+    // A command that interrupts itself, and one that joins a fiber interrupted elsewhere.
+    const joinsInterrupted = Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const child = yield* Effect.forkDetach(
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+      );
+      yield* Deferred.await(started);
+      yield* Effect.forkDetach(Fiber.interrupt(child));
+      return yield* Fiber.join(child);
+    });
+    for (const run of [Effect.interrupt, joinsInterrupted]) {
+      using realm = testRealm();
+      const signIn = SignIn.make(realm, { _tag: "Collecting" });
+      const crashes: Array<boolean> = [];
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* Machine.attachScoped(signIn, {
+              run: () => run,
+              onCrash: (command, cause) => {
+                crashes.push(Cause.hasInterruptsOnly(cause));
+                return { _tag: "Failed" as const, op: opOf(command), error: "interrupted" };
+              },
+            });
+            signIn.send(submit);
+            yield* Effect.sleep("20 millis");
+            // The runner is still attached here.
+            expect(Machine.attached(signIn)).toBe(true);
+            expect(signIn.peek()).toEqual({ _tag: "Collecting", error: "interrupted" });
+          }),
+        ),
+      );
+      expect(crashes).toEqual([true]);
+    }
   });
 
   test("a throw in onCrash, or an event it names that throws, goes to onError", async () => {
@@ -201,6 +238,7 @@ describe("Machine.attachScoped", () => {
 
   test("disposing the realm detaches the runner and ends its commands", async () => {
     const realm = Realm.make();
+    let crashes = 0;
     const signIn = SignIn.make(realm, { _tag: "Collecting" });
     const scope = Effect.runSync(Scope.make());
     let interrupted = false;
@@ -212,7 +250,10 @@ describe("Machine.attachScoped", () => {
             Effect.andThen(Effect.never),
             Effect.onInterrupt(() => Effect.sync(() => (interrupted = true))),
           ),
-        onCrash: () => undefined,
+        onCrash: () => {
+          crashes++;
+          return undefined;
+        },
       }).pipe(Scope.provide(scope)),
     );
     signIn.send(submit);
@@ -221,6 +262,8 @@ describe("Machine.attachScoped", () => {
     await Effect.runPromise(Effect.yieldNow);
     expect(Machine.attached(signIn)).toBe(false);
     expect(interrupted).toBe(true);
+    // The interruption the dispose causes is the runner detaching: onCrash is not called.
+    expect(crashes).toBe(0);
     await Effect.runPromise(Scope.close(scope, Exit.void));
   });
 });
