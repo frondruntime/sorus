@@ -54,7 +54,10 @@ test("each shape the rule refuses fails it", () => {
     ["Machine.handle(options);", "options inline"],
     ['Machine.handle({ to: [IDLE], commands: ["Send"] });', "arrays of string literals"],
     ["Machine.handle({ to: ['Idle'], ...extra });", "arrays of string literals"],
+    ['const to = ["Idle"] as const; Machine.handle({ to });', "arrays of string literals"],
     ["const { handle } = Machine;", "not destructured"],
+    ["let { ignore } = Machine;", "not destructured"],
+    ["var { reject } = Machine;", "not destructured"],
   ];
   for (const [source, message] of cases) {
     const messages = lint(source);

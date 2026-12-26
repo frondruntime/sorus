@@ -103,6 +103,7 @@ or {
     $options <: JsObjectExpression(),
     $options <: contains or {
       JsIdentifierExpression(),
+      JsShorthandPropertyObjectMember(),
       JsTemplateExpression(),
       JsStaticMemberExpression(),
       JsComputedMemberExpression(),
@@ -115,7 +116,7 @@ or {
     } as $value,
     register_diagnostic(span=$value, message="sorus-machine: list states, commands, and reasons in Machine.handle as arrays of string literals.")
   },
-  `const $pattern = Machine` where {
+  `$pattern = Machine` where {
     $pattern <: JsObjectBindingPattern(),
     register_diagnostic(span=$pattern, message="sorus-machine: call Machine.handle, Machine.ignore, and Machine.reject on Machine, not destructured.")
   }
@@ -156,7 +157,8 @@ required: when `run` fails, dies, or is interrupted, the machine is in a state t
 for a reply that will not come, and `onCrash` answers the event that
 leaves it, or `undefined` to send nothing. The event is typed by the spec.
 An interruption while the runner stays attached, such as `Effect.interrupt`
-in `run` or a join of a fiber something else interrupted, goes to
+in `run`, a join of a fiber something else interrupted, or an interrupt of
+the command's own fiber from outside, goes to
 `onCrash` with its cause, as a failure does, since the state still waits.
 A throw in `onCrash`, or a send of its event that throws, is reported to
 the realm's `onError`. Closing the scope detaches the runner and

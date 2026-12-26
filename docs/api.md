@@ -1909,13 +1909,16 @@ there too.
     - **An interruption while the runner stays attached is a crash**
       (bug, ruling 67). `Machine.attachScoped` sent nothing for any
       command whose cause held only interruptions, so `Effect.interrupt`
-      in `run`, or a join of a fiber something else interrupted, left
+      in `run`, a join of a fiber something else interrupted, or an
+      interrupt of the command's fiber from outside, left
       the state waiting while the runner was still attached, which ruling
       92's `onCrash` exists to prevent ("so a crash does not leave the
       state waiting"). Now the runner stays silent only while it detaches:
       its scope's finalizer and `Realm.dispose` set a flag before they
       interrupt the fibers, and an interruption-only cause with the flag
-      set sends nothing; every other cause goes to `onCrash`. Ruling 49's
+      set sends nothing; every other cause goes to `onCrash`. The runner
+      reads the fiber's exit, not a catch, since an interrupt from outside
+      the fiber skips a catch. Ruling 49's
       reason holds for the detach: a closed scope is the caller's own
       stop, and a reply then would reach a machine no runner serves
       (test 1). Alternative: send `onCrash` for every interruption,
