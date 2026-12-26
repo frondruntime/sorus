@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.0.0-beta.2](https://github.com/frondruntime/sorus/compare/sorus-v1.0.0-beta.1...sorus-v1.0.0-beta.2) (2026-12-26)
+
+
+### Features
+
+* **sorus-machine:** closed state machines on Sorus ([#52](https://github.com/frondruntime/sorus/issues/52)) ([4893390](https://github.com/frondruntime/sorus/commit/4893390b904347fa3931a49c7652084d6bbdadf6))
+* **sorus-machine:** Machine.check reports unreachable, stuck, and waiting-forever states ([a10c547](https://github.com/frondruntime/sorus/commit/a10c54782f884d3bf40f22930a97741e57122402))
+
+
+### Bug Fixes
+
+* **sorus-machine:** a cleanup that fails while the runner detaches goes to the realm's onError, not onCrash ([a10c547](https://github.com/frondruntime/sorus/commit/a10c54782f884d3bf40f22930a97741e57122402))
+* **sorus-machine:** an interruption while the runner stays attached, including an interrupt of a command's fiber from outside, reaches onCrash; only a detach sends nothing ([a10c547](https://github.com/frondruntime/sorus/commit/a10c54782f884d3bf40f22930a97741e57122402))
+
+
+### Documentation
+
+* install with [@next](https://github.com/next) in the READMEs of sorus, sorus-core, sorus-react, and sorus-effect ([#54](https://github.com/frondruntime/sorus/issues/54)) ([5480d8d](https://github.com/frondruntime/sorus/commit/5480d8d028a3ddb0b26b51dae15723ef2e5d6266))
+* **sorus-machine:** the table-shape rule and its Biome plugin on the machines page ([a10c547](https://github.com/frondruntime/sorus/commit/a10c54782f884d3bf40f22930a97741e57122402))
+* state how to declare a box and a model in Context7's rules ([#50](https://github.com/frondruntime/sorus/issues/50)) ([3d34f09](https://github.com/frondruntime/sorus/commit/3d34f09af038ac286d78bcd0766e78c884f3478d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from 1.0.0-beta.1 to 1.0.0-beta.2
+  * devDependencies
+    * @frondruntime/sorus-core bumped to 1.0.0-beta.2
+
 ## [1.0.0-beta.1](https://github.com/frondruntime/sorus/compare/sorus-v1.0.0-beta.0...sorus-v1.0.0-beta.1) (2026-12-22)
 
 

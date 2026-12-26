@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.0-beta.2](https://github.com/frondruntime/sorus/compare/sorus-core-v1.0.0-beta.1...sorus-core-v1.0.0-beta.2) (2026-12-26)
+
+
+### Documentation
+
+* install with [@next](https://github.com/next) in the READMEs of sorus, sorus-core, sorus-react, and sorus-effect ([#54](https://github.com/frondruntime/sorus/issues/54)) ([5480d8d](https://github.com/frondruntime/sorus/commit/5480d8d028a3ddb0b26b51dae15723ef2e5d6266))
+
 ## [1.0.0-beta.1](https://github.com/frondruntime/sorus/compare/sorus-core-v1.0.0-beta.0...sorus-core-v1.0.0-beta.1) (2026-12-22)
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@frondruntime/sorus-form",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "description": "Forms on Sorus, built on Effect: fields, groups, and lists whose Effect schemas are their validation.",
   "license": "MIT",
   "author": {
@@ -59,10 +59,10 @@
     "typecheck": "bunx effect-tsgo tsc -p tsconfig.json --noEmit && bunx effect-tsgo tsc -p test-typed/tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@frondruntime/sorus-core": "^1.0.0-beta.1"
+    "@frondruntime/sorus-core": "^1.0.0-beta.2"
   },
   "peerDependencies": {
-    "@frondruntime/sorus": "^1.0.0-beta.1",
+    "@frondruntime/sorus": "^1.0.0-beta.2",
     "effect": "^4.1.0"
   },
   "devDependencies": {
