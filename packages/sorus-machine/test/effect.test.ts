@@ -96,7 +96,8 @@ describe("Machine.attachScoped", () => {
   });
 
   test("an interruption while the runner stays attached sends onCrash's event", async () => {
-    // A command that interrupts itself, and one that joins a fiber interrupted elsewhere.
+    // A command that interrupts itself, one that joins a fiber interrupted
+    // elsewhere, and one whose own fiber something else interrupts.
     const joinsInterrupted = Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
       const child = yield* Effect.forkDetach(
@@ -106,7 +107,10 @@ describe("Machine.attachScoped", () => {
       yield* Effect.forkDetach(Fiber.interrupt(child));
       return yield* Fiber.join(child);
     });
-    for (const run of [Effect.interrupt, joinsInterrupted]) {
+    const interruptedFromOutside = Effect.withFiber((self) =>
+      Effect.forkDetach(Fiber.interrupt(self)).pipe(Effect.andThen(Effect.never)),
+    );
+    for (const run of [Effect.interrupt, joinsInterrupted, interruptedFromOutside]) {
       using realm = testRealm();
       const signIn = SignIn.make(realm, { _tag: "Collecting" });
       const crashes: Array<boolean> = [];

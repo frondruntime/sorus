@@ -4,7 +4,7 @@
  */
 
 import { onDispose, reportAside } from "@frondruntime/sorus/internal";
-import { Cause, Effect, FiberSet, type Scope } from "effect";
+import { Cause, Effect, Exit, FiberSet, type Scope } from "effect";
 import { type AnyMachine, attach, type CommandOf, coreOf, type EventOf, usage } from "./machine.ts";
 
 /** What `Machine.attachScoped` takes: the effect a command runs, and the event a crash sends. */
@@ -101,12 +101,15 @@ export const attachScoped = <
       Effect.sync(() =>
         attach(machine, (command) => {
           fork(
+            // onExit, not catchCause: an interruption from outside the fiber
+            // skips a catch, and only the exit sees it.
             Effect.suspend(() => runner.run(command)).pipe(
-              Effect.catchCause((cause) =>
-                detaching && Cause.hasInterruptsOnly(cause)
+              Effect.onExit((exit) =>
+                Exit.isSuccess(exit) || (detaching && Cause.hasInterruptsOnly(exit.cause))
                   ? Effect.void
-                  : Effect.sync(() => crashed(command, cause)),
+                  : Effect.sync(() => crashed(command, exit.cause)),
               ),
+              Effect.catchCause(() => Effect.void),
             ),
           );
         }),
