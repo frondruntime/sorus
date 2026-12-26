@@ -297,6 +297,7 @@ The errors of `@frondruntime/sorus-machine`, listed with their reasons on
 | `sorus-machine: history cannot write back the state <State>, which waits for a command's reply` | `sorus-machine/history-write` | The `cause` of a `ValueRejectedError`: a revert or replay to a state whose move asked for commands. |
 | `sorus-machine: Machine.attachScoped takes a runner of run and onCrash` | `sorus-machine/runner` | `Machine.attachScoped` given a runner without both functions; it fails with it as a defect. |
 | `sorus-machine: Machine.attachScoped runs in an open scope` | `sorus-machine/scope-closed` | `Machine.attachScoped` run in a scope already closed; it fails with it as a defect and leaves the pending commands for the next runner. |
+| `sorus-machine: Machine.check ...` | `sorus-machine/check` | `Machine.check` given a definition `Machine.definition` did not make, options that are not a plain object, an `initial` or a `final` state the spec does not declare, an empty or repeated `final`, a `crashed` that is not a plain object, or a `crashed` key that is not a waiting state or value that is not a declared event. |
 | `sorus-machine: <caller> takes a machine made by make` | `sorus-machine/not-a-machine` | `Machine.attach`, `Machine.attached`, or `Machine.attachScoped` given anything but a machine. |
 | `sorus-machine: a machine is built by make, not new` | `sorus-machine/make` | `new` on a machine class. |
 

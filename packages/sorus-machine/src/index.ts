@@ -7,6 +7,7 @@
  * reached, at compile time or at run time.
  */
 
+export type { CheckOptions, CheckResult } from "./check.ts";
 export type {
   Cell,
   Definition,

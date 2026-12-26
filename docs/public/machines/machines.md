@@ -1,6 +1,6 @@
 ---
 title: Machines
-description: Read when state moves through named steps. Built on Effect. Declare a machine's states, events, and commands with Effect schemas, give every state and event a cell, write a handler for each cell that moves, and attach the runner that does the work a move asks for.
+description: Read when state moves through named steps. Built on Effect. Declare a machine's states, events, and commands with Effect schemas, give every state and event a cell, write a handler for each cell that moves, attach the runner that does the work a move asks for, and check the table with Machine.check.
 ---
 
 `@frondruntime/sorus-machine` is a closed state machine on Sorus, built on
@@ -158,6 +158,110 @@ realm, for tests and tools.
   `sorus/snapshot-not-state`. Save `machine.peek()` and pass it to `make`
   instead.
 
+## Check
+
+`Machine.check(definition, { initial, final, crashed })` reads a table for
+what its types cannot refuse and answers `{ unreachable, stuck,
+waitsForever }`, each empty for a closed machine, so a test asserts the
+result. It is pure: it reads the definition and runs nothing.
+
+<!-- region machines.test.ts#check -->
+
+- `unreachable` lists the states no path from `initial` enters, and
+  `stuck` the states with no path to a state in `final`. A path follows
+  the `to` of handle cells; an `ignore` or `reject` cell keeps the state.
+  Each list judges every state on its own, so an unreachable state with no
+  path to `final` is in both.
+- `waitsForever` lists the waiting states, those a move with commands
+  enters, whose crash event cannot end the wait. `crashed` names, for each
+  waiting state, the event `onCrash` sends from it. The event ends the wait
+  when its cell is a handle cell that may move to a state that does not
+  wait, or may ask for commands again (`commands` or `ignoreCommands`); an
+  `ignore` or `reject` cell, or a move only among waiting states without
+  commands, leaves the machine waiting for a reply no runner was asked
+  for. A waiting state `crashed` leaves out is listed too, so a new
+  waiting state fails the test until its crash event is named.
+- A cell's `to` and `commands` are what its handler may do, not what it
+  does: a path the table allows counts even when the handler never takes
+  it. The check reads the table, never the handlers.
+- An `initial` or a `final` state the spec does not declare, an empty or
+  repeated `final`, and a `crashed` entry whose key is not a waiting state
+  or whose value is not a declared event throw `sorus-machine/check`, as
+  does a definition `Machine.definition` did not make.
+
+## Table shape
+
+Write the table out: an object literal passed to `Machine.definition`, with
+literal keys and no spread; each reason in `Machine.ignore` and
+`Machine.reject` a string literal; `Machine.handle`'s options an object
+literal whose states, commands, and reasons are arrays of string literals;
+and `Machine.handle`, `Machine.ignore`, and `Machine.reject` called on
+`Machine`, not destructured from it. The table is where a reader, person
+or agent, sees every move a machine may make, and a tool that reads the
+source finds the cells there. A spread, a computed key, a variable, or a
+destructured `Machine` type-checks, so the compiler does not refuse it,
+and it hides cells from both. A cell held in a constant and reused in
+several places keeps its literal shape and passes.
+
+The rule is a [Biome](https://biomejs.dev) plugin (Biome 2). Copy it into
+the project as `machine-table.grit` and list it in `biome.json` under
+`"plugins": ["./machine-table.grit"]`; `biome lint` then reports each
+shape above. A `Machine.handle` call with several values that are not
+literals reports the first.
+
+```grit
+language js
+
+// The shape of a sorus-machine table: every cell written out where the table is declared.
+// A Biome plugin: list this file under "plugins" in biome.json.
+or {
+  `Machine.definition($spec, $table)` where {
+    $table <: not JsObjectExpression(),
+    register_diagnostic(span=$table, message="sorus-machine: write the table inline, as an object literal.")
+  },
+  `Machine.definition($spec, $table)` where {
+    $table <: contains or {
+      JsSpread(),
+      JsComputedMemberName()
+    } as $hidden,
+    register_diagnostic(span=$hidden, message="sorus-machine: write every cell of the table out, with literal keys and no spread.")
+  },
+  `Machine.$cell($reason)` where {
+    $cell <: or {
+      `ignore`,
+      `reject`
+    },
+    $reason <: not JsStringLiteralExpression(),
+    register_diagnostic(span=$reason, message="sorus-machine: name the reason as a string literal.")
+  },
+  `Machine.handle($options)` where {
+    $options <: not JsObjectExpression(),
+    register_diagnostic(span=$options, message="sorus-machine: write Machine.handle's options inline, as an object literal.")
+  },
+  `Machine.handle($options)` where {
+    $options <: JsObjectExpression(),
+    $options <: contains or {
+      JsIdentifierExpression(),
+      JsShorthandPropertyObjectMember(),
+      JsTemplateExpression(),
+      JsStaticMemberExpression(),
+      JsComputedMemberExpression(),
+      JsCallExpression(),
+      JsSpread(),
+      JsComputedMemberName(),
+      JsConditionalExpression(),
+      JsLogicalExpression(),
+      JsBinaryExpression()
+    } as $value,
+    register_diagnostic(span=$value, message="sorus-machine: list states, commands, and reasons in Machine.handle as arrays of string literals.")
+  },
+  `$pattern = Machine` where {
+    $pattern <: JsObjectBindingPattern(),
+    register_diagnostic(span=$pattern, message="sorus-machine: call Machine.handle, Machine.ignore, and Machine.reject on Machine, not destructured.")
+  }
+}
+```
+
 ## Answers
 
 | Call | Answers |
@@ -177,6 +281,8 @@ realm, for tests and tools.
 | `machine.realm` | The realm the machine lives in. |
 | `Machine.attach(machine, run)` | Attaches the runner; answers detach. |
 | `Machine.attached(machine)` | Whether a runner is attached. |
+| `Machine.check(definition, { initial, final, crashed })` | `{ unreachable, stuck, waitsForever }`, frozen arrays of states in the spec's order; each empty for a closed machine. |
+| `CheckOptions`, `CheckResult` | The types of `Machine.check`'s options and answer. |
 | `CommandOf<typeof machine>`, `EventOf<typeof machine>` | The union of the machine's commands, and of its events. |
 
 ## With Effect
@@ -186,14 +292,20 @@ as long as the caller's scope. `run` answers an `Effect<void, unknown, R>`,
 and each command runs in a fiber of its own, forked after its update
 lands, so commands run concurrently and start in the order they were asked
 for. `run` sends the reply event itself. `onCrash(command, cause)` is
-required: when `run` fails or dies, the machine is in a state that waits
+required: when `run` fails, dies, or is interrupted, the machine is in a state that waits
 for a reply that will not come, and `onCrash` answers the event that
 leaves it, or `undefined` to send nothing. The event is typed by the spec.
+An interruption while the runner stays attached, such as `Effect.interrupt`
+in `run`, a join of a fiber something else interrupted, or an interrupt of
+the command's own fiber from outside, goes to
+`onCrash` with its cause, as a failure does, since the state still waits.
 A throw in `onCrash`, or a send of its event that throws, is reported to
 the realm's `onError`. Closing the scope detaches the runner and
-interrupts the commands still running; so does `Realm.dispose`. An
-interrupted command sends nothing, so its state stays waiting until the
-application sends the reply or a `Restart` its table declares. A runner
+interrupts the commands still running; so does `Realm.dispose`. A command
+interrupted by that detach sends nothing and `onCrash` is not called, so
+its state stays waiting until the application sends the reply or a
+`Restart` its table declares; a failure or defect its cleanup adds goes to
+the realm's `onError`. A runner
 already attached fails the effect with the defect
 `sorus-machine/runner-attached`, a runner without `run` and `onCrash`
 with `sorus-machine/runner`, and a scope already closed with

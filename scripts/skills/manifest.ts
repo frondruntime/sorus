@@ -453,9 +453,9 @@ export const skills: ReadonlyArray<Skill> = [
     name: "sorus-machines",
     title: "Machines on Sorus",
     description:
-      "Use when state moves through named steps on Sorus with @frondruntime/sorus-machine, built on Effect: Machine.spec, Machine.definition, the Machine class, make, send, $state, $last, commands, and the runner Machine.attach or Machine.attachScoped. For a plain flag or a box use sorus-state.",
+      "Use when state moves through named steps on Sorus with @frondruntime/sorus-machine, built on Effect: Machine.spec, Machine.definition, the Machine class, make, send, $state, $last, commands, the runner Machine.attach or attachScoped, and Machine.check. For a plain flag or a box use sorus-state.",
     claim:
-      "Declares a closed state machine whose states, events, and commands are Effect schemas, fills a cell for every state and event, writes a pure handler for each cell that moves, and attaches the runner that does the work a move asks for, through `@frondruntime/sorus-machine`.",
+      "Declares a closed state machine whose states, events, and commands are Effect schemas, fills a cell for every state and event, writes a pure handler for each cell that moves, attaches the runner that does the work a move asks for, and checks the table with `Machine.check`, through `@frondruntime/sorus-machine`.",
     hub: [{ rule: 14 }],
     references: [
       {
@@ -467,8 +467,8 @@ export const skills: ReadonlyArray<Skill> = [
       {
         file: "machines-answers.md",
         page: "machines/machines.md",
-        sections: ["Answers", "With Effect"],
-        when: "every call and member a machine answers, and the runner as a scoped Effect",
+        sections: ["Check", "Table shape", "Answers", "With Effect"],
+        when: "checking a table with Machine.check, the table-shape lint rule, every call and member a machine answers, and the runner as a scoped Effect",
       },
     ],
     neighbors: [

@@ -4,7 +4,7 @@
  */
 
 import { onDispose, reportAside } from "@frondruntime/sorus/internal";
-import { Cause, Effect, FiberSet, type Scope } from "effect";
+import { Cause, Effect, Exit, FiberSet, type Scope } from "effect";
 import { type AnyMachine, attach, type CommandOf, coreOf, type EventOf, usage } from "./machine.ts";
 
 /** What `Machine.attachScoped` takes: the effect a command runs, and the event a crash sends. */
@@ -13,8 +13,10 @@ export interface ScopedRunner<M, R, E extends EventOf<M> = EventOf<M>> {
   readonly run: (command: CommandOf<M>) => Effect.Effect<void, unknown, R>;
   /**
    * The event to send when `run` fails or dies, so the machine leaves the
-   * state that waits for the reply; `undefined` sends nothing. Not called
-   * for an interruption.
+   * state that waits for the reply; `undefined` sends nothing. An
+   * interruption the command meets while the runner stays attached, such
+   * as `Effect.interrupt` or a join of a fiber interrupted elsewhere, counts
+   * as a crash. Not called when the runner detaches.
    */
   readonly onCrash: (command: CommandOf<M>, cause: Cause.Cause<unknown>) => E | undefined;
 }
@@ -23,10 +25,11 @@ export interface ScopedRunner<M, R, E extends EventOf<M> = EventOf<M>> {
  * Attaches a runner to `machine` until the scope closes: each command a
  * move asks for runs `run` in a fiber of its own, forked after its update
  * lands, so commands run concurrently and in the order they were asked for.
- * When `run` fails or dies, `onCrash` names the event to send; a throw in
- * `onCrash`, or a send it causes that throws, goes to the realm's `onError`.
- * Closing the scope detaches the runner and interrupts the commands still
- * running, and an interrupted command sends nothing; so does
+ * When `run` fails, dies, or is interrupted while the runner stays
+ * attached, `onCrash` names the event to send; a throw in `onCrash`, or a
+ * send it causes that throws, goes to the realm's `onError`. Closing the
+ * scope detaches the runner and interrupts the commands still running, and
+ * a command interrupted by that detach sends nothing; so does
  * `Realm.dispose`. A command not yet delivered when the scope closes stays
  * pending for the next runner. Throws, as a defect,
  * `sorus-machine/runner-attached` when a runner is attached already and
@@ -74,6 +77,8 @@ export const attachScoped = <
     // The fibers close after the runner detaches: the scope releases in reverse.
     const fibers = yield* FiberSet.make<void, never>();
     const fork = yield* FiberSet.runtime(fibers)<R>();
+    // Set before the detach interrupts the commands: only that interruption is silent.
+    let detaching = false;
     const crashed = (command: CommandOf<M>, cause: Cause.Cause<unknown>): void => {
       let event: EventOf<M> | undefined;
       try {
@@ -96,21 +101,43 @@ export const attachScoped = <
       Effect.sync(() =>
         attach(machine, (command) => {
           fork(
+            // onExit, not catchCause: an interruption from outside the fiber
+            // skips a catch, and only the exit sees it.
             Effect.suspend(() => runner.run(command)).pipe(
-              Effect.catchCause((cause) =>
-                Cause.hasInterruptsOnly(cause)
-                  ? Effect.void
-                  : Effect.sync(() => crashed(command, cause)),
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (Exit.isSuccess(exit)) {
+                    return;
+                  }
+                  const cause = exit.cause;
+                  if (!(detaching && Cause.hasInterrupts(cause))) {
+                    crashed(command, cause);
+                  } else if (Cause.hasFails(cause) || Cause.hasDies(cause)) {
+                    // The detach interrupted it, and its cleanup failed too:
+                    // nothing is sent, and the failure is not lost.
+                    reportAside(realm, Cause.squash(cause));
+                  }
+                }),
               ),
+              Effect.catchCause(() => Effect.void),
             ),
           );
         }),
       ),
-      (detach) => Effect.sync(detach),
+      (detach) =>
+        Effect.sync(() => {
+          detaching = true;
+          detach();
+        }),
     );
     // Disposing the realm detaches the runner; this ends the commands it runs.
     yield* Effect.acquireRelease(
-      Effect.sync(() => onDispose(realm, () => Effect.runFork(FiberSet.clear(fibers)))),
+      Effect.sync(() =>
+        onDispose(realm, () => {
+          detaching = true;
+          Effect.runFork(FiberSet.clear(fibers));
+        }),
+      ),
       (remove) => Effect.sync(remove),
     );
   });
