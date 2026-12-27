@@ -21,7 +21,7 @@ Term column, not a synonym from another library.
 
 | Term | Meaning | Owner |
 | --- | --- | --- |
-| realm, `Realm.make` | The container that holds every observable it makes, runs its updates, and ends them with `Realm.dispose`. There is no default realm. | [Realms](../state/realms.md) |
+| realm, `Realm.make` | The container that holds every observable it makes, runs its updates, and is ended by `Realm.dispose`. There is no default realm. | [Realms](../state/realms.md) |
 | observable | A box, a computed value, an atom, or a collection: what `read` reads and a place subscribes to. | [Boxes and computed](../state/boxes.md) |
 | box, `Box.make` | One value, written only inside an update. | [Boxes and computed](../state/boxes.md) |
 | computed value, `Computed.make` | A cached value derived from what its function reads; it never writes. | [Boxes and computed](../state/boxes.md) |
