@@ -1968,7 +1968,9 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
 - **A send.** `send` decodes the event, finds the cell for the current
   state and the event, and runs the handler with a kit typed by the cell.
   The kit returns tagged outcomes; the send checks each against the cell's
-  `to`, `ignore`, `reject`, and `commands`, decodes the new state and the
+  `to`, `ignore`, `reject`, and `ignoreCommands`, requires the commands
+  `to` lists for the new state first and in order (`missing-command`),
+  decodes the new state and the
   commands, and writes the next value inside `Realm.update`, joining an
   update already open. A module counter, raised while any handler runs,
   refuses a send to any machine from inside a handler; the kit freezes

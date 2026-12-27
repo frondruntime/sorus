@@ -43,13 +43,13 @@ describe("Machine.check", () => {
 
   test("unreachable lists the states no path from initial enters, and stuck the states with no path to a final state", () => {
     const definition = Machine.definition(spec, {
-      Idle: { ...quiet, Send: Machine.handle({ to: ["Sending"], commands: ["Deliver"] }) },
+      Idle: { ...quiet, Send: Machine.handle({ to: { Sending: ["Deliver"] } }) },
       Sending: {
         ...quiet,
-        Sent: Machine.handle({ to: ["Done"] }),
-        Failed: Machine.handle({ to: ["Idle"] }),
+        Sent: Machine.handle({ to: { Done: [] } }),
+        Failed: Machine.handle({ to: { Idle: [] } }),
       },
-      Retrying: { ...quiet, Again: Machine.handle({ to: ["Retrying"] }) },
+      Retrying: { ...quiet, Again: Machine.handle({ to: { Retrying: [] } }) },
       Done: quiet,
       Orphan: quiet,
     });
@@ -71,17 +71,17 @@ describe("Machine.check", () => {
     const definition = Machine.definition(spec, {
       Idle: {
         ...quiet,
-        Send: Machine.handle({ to: ["Sending"], commands: ["Deliver"] }),
-        Again: Machine.handle({ to: ["Retrying"] }),
+        Send: Machine.handle({ to: { Sending: ["Deliver"] } }),
+        Again: Machine.handle({ to: { Retrying: [] } }),
       },
       Sending: {
         ...quiet,
-        Sent: Machine.handle({ to: ["Done"] }),
-        Failed: Machine.handle({ to: ["Idle"] }),
+        Sent: Machine.handle({ to: { Done: [] } }),
+        Failed: Machine.handle({ to: { Idle: [] } }),
       },
-      Retrying: { ...quiet, Again: Machine.handle({ to: ["Retrying"] }) },
+      Retrying: { ...quiet, Again: Machine.handle({ to: { Retrying: [] } }) },
       Done: quiet,
-      Orphan: { ...quiet, Send: Machine.handle({ to: ["Idle"] }) },
+      Orphan: { ...quiet, Send: Machine.handle({ to: { Idle: [] } }) },
     });
     expect(
       Machine.check(definition, {
@@ -104,20 +104,20 @@ describe("Machine.check", () => {
         | ReturnType<typeof Machine.reject>,
     ) =>
       Machine.definition(spec, {
-        Idle: { ...quiet, Send: Machine.handle({ to: ["Sending"], commands: ["Deliver"] }) },
+        Idle: { ...quiet, Send: Machine.handle({ to: { Sending: ["Deliver"] } }) },
         Sending: {
           ...quiet,
-          Sent: Machine.handle({ to: ["Done"] }),
+          Sent: Machine.handle({ to: { Done: [] } }),
           Failed: failed as never,
-          Again: Machine.handle({ to: ["Retrying"], commands: ["Deliver"] }),
+          Again: Machine.handle({ to: { Retrying: ["Deliver"] } }),
         },
         Retrying: {
           ...quiet,
-          Sent: Machine.handle({ to: ["Done"] }),
-          Failed: Machine.handle({ to: ["Idle"] }),
+          Sent: Machine.handle({ to: { Done: [] } }),
+          Failed: Machine.handle({ to: { Idle: [] } }),
         },
         Done: quiet,
-        Orphan: { ...quiet, Send: Machine.handle({ to: ["Idle"] }) },
+        Orphan: { ...quiet, Send: Machine.handle({ to: { Idle: [] } }) },
       });
     const options = {
       initial: "Idle",
@@ -126,7 +126,7 @@ describe("Machine.check", () => {
     } as const;
 
     test("a waiting state crashed leaves out is listed", () => {
-      const definition = waitingWith(Machine.handle({ to: ["Idle"] }));
+      const definition = waitingWith(Machine.handle({ to: { Idle: [] } }));
       expect(
         Machine.check(definition, { ...options, crashed: { Sending: "Failed" } }).waitsForever,
       ).toEqual(["Retrying"]);
@@ -143,21 +143,25 @@ describe("Machine.check", () => {
 
     test("a crash event that only moves among waiting states without commands is listed", () => {
       expect(
-        Machine.check(waitingWith(Machine.handle({ to: ["Retrying"] })), options).waitsForever,
+        Machine.check(waitingWith(Machine.handle({ to: { Retrying: [] } })), options).waitsForever,
       ).toEqual(["Sending"]);
     });
 
     test("a crash event that asks for commands again ends the wait", () => {
       expect(
+        Machine.check(waitingWith(Machine.handle({ to: { Retrying: ["Deliver"] } })), options)
+          .waitsForever,
+      ).toEqual([]);
+      expect(
         Machine.check(
-          waitingWith(Machine.handle({ to: ["Retrying"], commands: ["Deliver"] })),
+          waitingWith(Machine.handle({ to: { Retrying: [Machine.optional("Deliver")] } })),
           options,
         ).waitsForever,
       ).toEqual([]);
       expect(
         Machine.check(
           waitingWith(
-            Machine.handle({ to: ["Retrying"], ignore: ["late"], ignoreCommands: ["Deliver"] }),
+            Machine.handle({ to: { Retrying: [] }, ignore: ["late"], ignoreCommands: ["Deliver"] }),
           ),
           options,
         ).waitsForever,
@@ -166,7 +170,7 @@ describe("Machine.check", () => {
 
     test("a crash event that may leave the waiting states ends the wait", () => {
       expect(
-        Machine.check(waitingWith(Machine.handle({ to: ["Retrying", "Idle"] })), options)
+        Machine.check(waitingWith(Machine.handle({ to: { Retrying: [], Idle: [] } })), options)
           .waitsForever,
       ).toEqual([]);
     });

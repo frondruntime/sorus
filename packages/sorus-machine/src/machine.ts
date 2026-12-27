@@ -15,10 +15,14 @@ import {
   reportAside,
 } from "@frondruntime/sorus/internal";
 import {
+  type AnyHandleCell,
+  type CommandsOfList,
   type Definition,
   type HandleCell,
   isDefinition,
+  type MoveCommand,
   type Of,
+  type RequiredOfList,
   type Table,
   type TagOf,
 } from "./definition.ts";
@@ -27,6 +31,7 @@ import { decodeOrThrow, decodersOf, type Spec, type SpecTypes } from "./spec.ts"
 type Tagged = { readonly _tag: string };
 
 declare const outcomeBrand: unique symbol;
+declare const requiredBrand: unique symbol;
 
 /** Marks an outcome the kit built: an object written by hand has no such key, so it does not compile as one. */
 interface KitBuilt {
@@ -35,14 +40,19 @@ interface KitBuilt {
 
 /** What a handler returns: a move, a skip, or a refusal, among those its cell lists, built by its kit. */
 export type Outcome<S extends SpecTypes, C> =
-  C extends HandleCell<infer To, infer Ignore, infer Reject, infer Command, infer IgnoreCommand>
+  C extends HandleCell<infer To, infer Ignore, infer Reject, infer IgnoreCommand>
     ? KitBuilt &
         (
           | {
-              readonly kind: "to";
-              readonly state: Of<S["State"], To>;
-              readonly commands: ReadonlyArray<Of<S["Command"], Command>>;
-            }
+              [State in keyof To]: {
+                readonly kind: "to";
+                readonly state: Of<S["State"], State>;
+                readonly commands: ReadonlyArray<Of<S["Command"], CommandsOfList<To[State]>>>;
+                // The commands the cell requires for the state: an outcome built for a cell that
+                // requires fewer does not answer this one.
+                readonly [requiredBrand]: RequiredOfList<To[State]>;
+              };
+            }[keyof To]
           | {
               readonly kind: "ignore";
               readonly reason: Ignore;
@@ -52,23 +62,52 @@ export type Outcome<S extends SpecTypes, C> =
         )
     : never;
 
+type UnionToIntersection<U> = (U extends unknown ? (union: U) => void : never) extends (
+  intersection: infer I,
+) => void
+  ? I
+  : never;
+
+type CommandsOfTags<S extends SpecTypes, Tags> = {
+  [Index in keyof Tags]: Of<S["Command"], Tags[Index]>;
+};
+
+// One signature per state of `to`: the state, then the commands its list requires, in
+// order, then any of its commands. Overloads, so a state that may be one of two lists
+// matches neither, and an object literal keeps its check for extra fields.
+type MoveOf<S extends SpecTypes, C, To> = UnionToIntersection<
+  {
+    [State in keyof To]: (
+      state: Of<S["State"], State>,
+      ...commands: [
+        ...Extract<CommandsOfTags<S, RequiredOfList<To[State]>>, ReadonlyArray<unknown>>,
+        ...Array<Of<S["Command"], CommandsOfList<To[State]>>>,
+      ]
+    ) => Outcome<S, C>;
+  }[keyof To]
+>;
+
 /** Handed to each handler, typed by its cell: it builds only the outcomes the cell lists. */
 export interface Kit<S extends SpecTypes, C> {
-  /** Moves to `state`, asking the runner for `commands` once the update lands. */
-  readonly to: C extends HandleCell<infer To, string, string, infer Command, string>
-    ? (state: Of<S["State"], To>, ...commands: Array<Of<S["Command"], Command>>) => Outcome<S, C>
+  /**
+   * Moves to `state`, asking the runner for `commands` once the update lands:
+   * those its cell's `to` requires for the state first, in the order listed,
+   * then any more of the state's commands.
+   */
+  readonly to: C extends HandleCell<infer To, string, string, string>
+    ? keyof To extends never
+      ? never
+      : MoveOf<S, C, To>
     : never;
   /** Skips the event for `reason`, asking the runner for `commands` once the update lands. */
-  readonly ignore: C extends HandleCell<string, infer Ignore, string, string, infer IgnoreCommand>
+  readonly ignore: C extends HandleCell<infer _To, infer Ignore, string, infer IgnoreCommand>
     ? (reason: Ignore, ...commands: Array<Of<S["Command"], IgnoreCommand>>) => Outcome<S, C>
     : never;
   /** Refuses the event for `reason`. */
-  readonly reject: C extends HandleCell<string, string, infer Reject, string, string>
+  readonly reject: C extends HandleCell<infer _To, string, infer Reject, string>
     ? (reason: Reject) => Outcome<S, C>
     : never;
 }
-
-type AnyHandle = HandleCell<string, string, string, string, string>;
 
 type KindOf<C> = C extends { readonly kind: infer Kind } ? Kind : never;
 
@@ -403,7 +442,7 @@ const programOf = (
         "undeclared-outcome",
         `the handler of ${where} moved to ${JSON.stringify(tag)}, which its cell's to does not list`,
       );
-    if (typeof targetTag !== "string" || !cell.to.includes(targetTag)) {
+    if (typeof targetTag !== "string" || !Object.hasOwn(cell.to, targetTag)) {
       throw undeclaredTarget(targetTag);
     }
     const state = decodeOrThrow(
@@ -412,14 +451,22 @@ const programOf = (
       "sorus-machine/state-rejected",
       `the state ${where} moved to`,
     ) as Tagged;
-    if (!cell.to.includes(state._tag)) {
+    if (!Object.hasOwn(cell.to, state._tag)) {
       throw undeclaredTarget(state._tag);
     }
+    const list = (cell.to[state._tag] ?? []) as ReadonlyArray<MoveCommand<string>>;
     const commands = commandsOf(
       outcome["commands"] as ReadonlyArray<unknown>,
-      cell.commands,
-      "commands",
+      list.map((entry) => (typeof entry === "string" ? entry : entry.command)),
+      `to.${state._tag}`,
     );
+    const required = list.filter((entry): entry is string => typeof entry === "string");
+    if (required.some((tag, index) => commands[index]?._tag !== tag)) {
+      throw usage(
+        "missing-command",
+        `the handler of ${where} moved to ${state._tag} asking for [${commands.map((command) => command._tag).join(", ")}]; its cell's to.${state._tag} requires [${required.join(", ")}] first, in that order`,
+      );
+    }
     return { event, from, step: { kind: "to", state, commands } as AnyStep };
   };
   return { spec, waiting: new Set(definition.waiting), step, decodeState };
@@ -428,7 +475,7 @@ const programOf = (
 type AnyCell =
   | { readonly kind: "ignore"; readonly reason: string }
   | { readonly kind: "reject"; readonly reason: string }
-  | AnyHandle;
+  | AnyHandleCell;
 type Handler = (state: Tagged, event: Tagged, kit: unknown) => unknown;
 
 /** The run-time half of an instance, out of reach of its public face. */

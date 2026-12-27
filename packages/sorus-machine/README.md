@@ -61,10 +61,14 @@ The rule for an agent writing code on this package, rule 14 of
     with Effect field schemas, then `Machine.definition(spec, table)` with a
     cell for every state and event: `Machine.ignore(reason)`,
     `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
-    commands, ignoreCommands })`. An impossible pair is
+    ignoreCommands })`, whose `to` names each state's commands, exactly:
+    `{ to: { Submitting: ["SendPassword"] } }`, with
+    `Machine.optional("Release")` for one a move may leave out or repeat.
+    An impossible pair is
     `ignore` with a reason, never left out or a do-nothing handler.
   - `behavior` holds a handler for every handle cell and no other. A handler
-    is pure: it returns `kit.to(state, ...commands)`, `kit.ignore(reason,
+    is pure: it returns `kit.to(state, ...commands)` (the state's listed
+    commands first, in order), `kit.ignore(reason,
     ...commands)`, or `kit.reject(reason)`, and never sends, writes,
     fetches, or reads the clock.
   - Work a move needs is a command, done by the one runner

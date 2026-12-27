@@ -199,7 +199,11 @@ if (typeof Form.Class !== "function" || typeof FormInvalidError !== "function" |
 if (typeof useField !== "function" || typeof useForm !== "function") {
   fail("sorus-form-react exports no hooks");
 }
-if (typeof Machine !== "function" || typeof Machine.spec !== "function") {
+if (
+  typeof Machine !== "function" ||
+  typeof Machine.spec !== "function" ||
+  typeof Machine.optional !== "function"
+) {
   fail("sorus-machine exports no Machine module");
 }
 console.log("runtime ok");
