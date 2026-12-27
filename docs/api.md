@@ -2057,6 +2057,15 @@ there too.
       list and is refused; a handler that picks a state narrows it first.
       Alternative: accept the union and require the intersection of the
       lists, which a reader cannot see in the table (test 5).
+    - (g) A list whose type does not say its commands in order (a widened
+      array, an entry or a list a condition chose, or a cell a condition
+      chose between two cells) compiles no move to that state; the send
+      still checks it at run time. A cell chosen between two cells made
+      `kit.to`'s type a union of both cells' moves, read as overloads, so a
+      move that left a required command out compiled (found after the
+      beta.3 tag, bug, ruling 67). Alternative: accept the union and
+      require what every cell requires, which a reader cannot see in the
+      table (test 5).
     - Upgrade: each handle cell `{ to: ["S"], commands: ["C"] }` becomes
       `{ to: { S: ["C"] } }` with each command the handler always asks for
       listed in the order it asks, and `Machine.optional` around one it

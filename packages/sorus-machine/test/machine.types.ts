@@ -454,6 +454,15 @@ const eitherListCell = Machine.handle({
 declare const eitherListKit: Kit<Exact, typeof eitherListCell>;
 // @ts-expect-error: the two lists name different commands, so no move compiles
 eitherListKit.to({ _tag: "Done" });
+// A condition between two whole cells: which list holds is not known, so no move compiles.
+const eitherCell = flag
+  ? Machine.handle({ to: { Submitting: [] } })
+  : Machine.handle({ to: { Submitting: ["SendPassword"] } });
+declare const eitherCellKit: Kit<Exact, typeof eitherCell>;
+// @ts-expect-error: one of the two cells requires SendPassword
+eitherCellKit.to({ _tag: "Submitting", attempt: 1 });
+// @ts-expect-error: nor does a move with it, since the other cell lists none
+eitherCellKit.to({ _tag: "Submitting", attempt: 1 }, send);
 const looseEither: Array<ReturnType<typeof Machine.optional<"Release" | "Audit">>> = [];
 const looseEitherCell = Machine.handle({ to: { Done: looseEither } });
 declare const looseEitherKit: Kit<Exact, typeof looseEitherCell>;

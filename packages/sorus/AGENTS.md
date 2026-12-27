@@ -333,10 +333,10 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       `this.submit(run)`, or `useSubmit(form, run)` in React: it fails with
       `FormInvalidError` after showing the issues, holds `$isSubmitting`
       until `run` ends, and refuses a second submit. A server's refusal is
-      `form.reject(issues)` inside `run`: the submit ends `Rejected`, and
-      the issue stands (the same input resubmits `Invalid`) until a change
-      or `clearIssues()`. An error a retry may clear, such as a rate limit,
-      is `run`'s own failure. Read it from `form.$submitOutcome`.
+      `form.reject(issues)` inside `run`: the submit ends `Rejected`
+      (`Failure` if `run` then fails another way), and the issue stands
+      (the same input resubmits `Invalid`) until a change or `clearIssues()`.
+      An error a retry may clear, such as a rate limit, is `run`'s own failure. Read it from `form.$submitOutcome`.
     - A saved record's inputs go to `make`, from a static method when
       computed from the dependencies. Take a refetched record with
       `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
@@ -359,7 +359,7 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       a cell for every state and event: `Machine.ignore(reason)`,
       `Machine.reject(reason)`, or `Machine.handle({ to: { Submitting:
       ["SendPassword"] }, ignore, reject, ignoreCommands })`, whose `to`
-      lists each state's exact commands (`Machine.optional("X")` for one a move may skip). An impossible pair is `ignore` with a reason, never
+      lists each state's exact commands (`Machine.optional("X")` for one a move may skip), each list inline: a list or cell a condition chose compiles no move. An impossible pair is `ignore` with a reason, never
       left out or a do-nothing handler. Write the table in literals with no spread, and test it with `Machine.check`.
     - `behavior` holds a handler for every handle cell and no other. A handler is pure: it returns `kit.to(state, ...commands)`, the listed
       ones first and in order, `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never

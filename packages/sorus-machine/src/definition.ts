@@ -94,8 +94,8 @@ type UnionToIntersection<U> = (U extends unknown ? (union: U) => void : never) e
  * The commands a list of `to` requires, in the order listed: a move asks for
  * them first. `never`, so no move compiles, when the list's type does not say
  * them: a widened array that may hold one, an entry or a list a condition
- * chose, or lists a condition chose between that require or name different
- * commands.
+ * chose, lists a condition chose between that require or name different
+ * commands, or a cell a condition chose between two cells (`Kit.to`).
  */
 export type RequiredOfList<List> =
   // Each list wrapped with the commands it names, so one that requires an unknown list

@@ -15,7 +15,7 @@ version, in its 1.0 beta under the `next` dist-tag.
 ## Install
 
 Every package installs with `@next`: `latest` names an older line, which
-the peer range `^1.0.0-beta.1` does not accept.
+the beta packages' peer ranges do not accept.
 
 ```bash
 bun add @frondruntime/sorus@next @frondruntime/sorus-machine@next effect
@@ -103,7 +103,8 @@ that leaves a required command out, puts it out of order, or asks for one
 the cell does not list does not compile. A list whose type does not say
 which commands it holds, in order, compiles no move to that state: an
 `Array<"SendPassword">`, an entry chosen by a condition, required or
-optional, and lists a condition chose between that name different commands.
+optional, lists a condition chose between that name different commands,
+and a cell a condition chose between two cells.
 Write the list inline, or give each case its own cell. A send checks the same at run
 time, for a cell JavaScript built or a cast: a missing or out-of-order
 command throws `sorus-machine/missing-command` and an unlisted one
