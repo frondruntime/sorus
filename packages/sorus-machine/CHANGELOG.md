@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.0.0-beta.4](https://github.com/frondruntime/sorus/compare/sorus-machine-v1.0.0-beta.3...sorus-machine-v1.0.0-beta.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **sorus-machine:** no move compiles for a cell a condition chose between two handle cells; 1.0.0-beta.3 was tagged but never published to npm, and this release replaces it ([b3c03d1](https://github.com/frondruntime/sorus/commit/b3c03d1824ecfaa5ea6d5b6a86a0fef452ed6ace))
+
+
+### Documentation
+
+* **sorus:** name no stale peer range, scope inspect ids to one copy of sorus, and say when a rejected submit ends Failure ([b3c03d1](https://github.com/frondruntime/sorus/commit/b3c03d1824ecfaa5ea6d5b6a86a0fef452ed6ace))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @frondruntime/sorus bumped to 1.0.0-beta.4
+  * peerDependencies
+    * @frondruntime/sorus bumped from ^1.0.0-beta.3 to ^1.0.0-beta.4
+
 ## [1.0.0-beta.3](https://github.com/frondruntime/sorus/compare/sorus-machine-v1.0.0-beta.2...sorus-machine-v1.0.0-beta.3) (2026-12-27)
 
 
