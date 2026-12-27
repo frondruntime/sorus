@@ -94,10 +94,12 @@ export interface Kit<S extends SpecTypes, C> {
    * those its cell's `to` requires for the state first, in the order listed,
    * then any more of the state's commands.
    */
-  readonly to: C extends HandleCell<infer To, string, string, string>
-    ? keyof To extends never
-      ? never
-      : MoveOf<S, C, To>
+  readonly to: [C] extends [UnionToIntersection<C>]
+    ? C extends HandleCell<infer To, string, string, string>
+      ? keyof To extends never
+        ? never
+        : MoveOf<S, C, To>
+      : never
     : never;
   /** Skips the event for `reason`, asking the runner for `commands` once the update lands. */
   readonly ignore: C extends HandleCell<infer _To, infer Ignore, string, infer IgnoreCommand>

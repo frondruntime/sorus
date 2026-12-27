@@ -13,8 +13,8 @@ bun add @frondruntime/sorus@next
 ```
 
 Every package installs with `@next`, the 1.0 beta's dist-tag. `latest`
-names an older line, which the beta packages' peer range, `^1.0.0-beta.1`,
-does not accept.
+names an older line, which the beta packages' peer ranges do not
+accept.
 
 `@frondruntime/sorus-react` adds React hooks, with React 19 or later as a peer
 dependency. `@frondruntime/sorus-effect` adds Effect Schema, with `effect` 4.1

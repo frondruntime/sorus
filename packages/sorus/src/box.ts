@@ -108,7 +108,7 @@ export interface ValueOptions<Value> {
 export interface Inspection {
   /**
    * A number for this value, the same on every inspection for the value's
-   * life and never given to another value, in any realm. A tool matches ids
+   * life and never given to another value of the same copy of `sorus`, in any realm. A tool matches ids
    * against values it holds; an id it matches to nothing is an input it was
    * not handed, such as a package's private box.
    */
