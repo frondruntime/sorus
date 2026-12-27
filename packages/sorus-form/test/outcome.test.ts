@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Realm, Source } from "@frondruntime/sorus";
 import { record, testRealm } from "@frondruntime/sorus/testing";
 import { Cause, Data, Effect, Exit, Fiber } from "effect";
-import { Form, FormInvalidError, type SubmitOutcome } from "../src/index.ts";
+import { Form, FormInvalidError, FormRejectedError, type SubmitOutcome } from "../src/index.ts";
 import { later, Required, sleep } from "./helpers.ts";
 
 const peek = Source.peek;
@@ -129,7 +129,7 @@ describe("$submitOutcome: one end per row", () => {
 });
 
 describe("a reject inside run", () => {
-  test("on the form ends the submit Invalid and fails with FormInvalidError", async () => {
+  test("on the form ends the submit Rejected and fails with FormRejectedError", async () => {
     using realm = testRealm();
     const form = SignIn.make(realm);
     const exit = await Effect.runPromiseExit(
@@ -138,35 +138,35 @@ describe("a reject inside run", () => {
       ),
     );
     const error = failureOf(exit);
-    expect(error).toBeInstanceOf(FormInvalidError);
-    expect((error as FormInvalidError).issues.map((issue) => issue.code)).toContain("credentials");
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(error).toBeInstanceOf(FormRejectedError);
+    expect((error as FormRejectedError).issues.map((issue) => issue.code)).toContain("credentials");
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
   });
 
-  test("on a nested field and on a list item ends it Invalid too", async () => {
+  test("on a nested field and on a list item ends it Rejected too", async () => {
     using realm = testRealm();
     const form = SignIn.make(realm);
     await Effect.runPromiseExit(
       form.submit(() => Effect.sync(() => form.fields.address.fields.city.reject("unserved"))),
     );
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
     form.change({ address: { city: "Bergen" } });
     await Effect.runPromiseExit(
       form.submit(() =>
         Effect.sync(() => form.reject([{ path: ["tags", 0], code: "taken", params: {} }])),
       ),
     );
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
   });
 
-  test("with no issue still ends it Invalid: the call counts", async () => {
+  test("with no issue still ends it Rejected: the call counts", async () => {
     using realm = testRealm();
     const form = SignIn.make(realm);
     for (const reject of [() => form.reject([]), () => form.fields.email.reject([])]) {
       const exit = await Effect.runPromiseExit(form.submit(() => Effect.sync(reject)));
-      expect(failureOf(exit)).toBeInstanceOf(FormInvalidError);
-      expect((failureOf(exit) as FormInvalidError).issues).toEqual([]);
-      expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+      expect(failureOf(exit)).toBeInstanceOf(FormRejectedError);
+      expect((failureOf(exit) as FormRejectedError).issues).toEqual([]);
+      expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
     }
   });
 
@@ -182,6 +182,118 @@ describe("a reject inside run", () => {
     expect(failureOf(exit)).toBe(offline);
     expect(peek(form.$submitOutcome)).toEqual({ _tag: "Failure", error: offline });
     expect(peek(form.$issues).map((issue) => issue.code)).toEqual(["credentials"]);
+  });
+
+  test("then the run's own FormInvalidError or FormRejectedError ends it Rejected", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    for (const own of [new FormInvalidError([]), new FormRejectedError([])]) {
+      const exit = await Effect.runPromiseExit(
+        form.submit(() =>
+          Effect.sync(() => form.reject("credentials")).pipe(Effect.andThen(Effect.fail(own))),
+        ),
+      );
+      const error = failureOf(exit);
+      expect(error).toBeInstanceOf(FormRejectedError);
+      expect((error as FormRejectedError).issues.map((issue) => issue.code)).toEqual([
+        "credentials",
+      ]);
+      expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
+      form.change({ email: "c@d" });
+    }
+  });
+
+  test("then another copy's FormInvalidError ends it Rejected too: the match is by brand", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    // A FormInvalidError from a second copy of sorus-form: its own class, the same brand and tag.
+    const foreign = Object.assign(new Error("sorus-form: the form has 0 issues: "), {
+      "~sorus/Error": true,
+      _tag: "FormInvalidError",
+      issues: [],
+    });
+    const exit = await Effect.runPromiseExit(
+      form.submit(() =>
+        Effect.sync(() => form.reject("credentials")).pipe(Effect.andThen(Effect.fail(foreign))),
+      ),
+    );
+    expect(failureOf(exit)).toBeInstanceOf(FormRejectedError);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
+  });
+
+  test("a rejection still standing ends the next submit Invalid, and clearIssues lets it run", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    await Effect.runPromiseExit(
+      form.submit(() => Effect.sync(() => form.fields.email.reject("taken"))),
+    );
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
+    let runs = 0;
+    const again = () =>
+      Effect.sync(() => {
+        runs += 1;
+        return "sent";
+      });
+    const blocked = await Effect.runPromiseExit(form.submit(again));
+    expect(failureOf(blocked)).toBeInstanceOf(FormInvalidError);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(runs).toBe(0);
+    form.clearIssues();
+    expect(await Effect.runPromise(form.submit(again))).toBe("sent");
+    expect(runs).toBe(1);
+  });
+
+  test("a run's own error leaves no issue, so the same input submits again", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    let calls = 0;
+    const send = () =>
+      Effect.suspend(() => (++calls === 1 ? Effect.fail(new Offline()) : Effect.succeed("sent")));
+    await Effect.runPromiseExit(form.submit(send));
+    expect(peek(form.$submitOutcome)?._tag).toBe("Failure");
+    expect(await Effect.runPromise(form.submit(send))).toBe("sent");
+  });
+
+  test("a cause whose first failure is the run's own error ends Failure with it", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const offline = new Offline();
+    const exit = await Effect.runPromiseExit(
+      form.submit(() =>
+        Effect.sync(() => form.reject([])).pipe(
+          Effect.andThen(
+            Effect.failCause(
+              Cause.combine(Cause.fail(offline), Cause.fail(new FormInvalidError([]))),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(failureOf(exit)).toBe(offline);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Failure", error: offline });
+  });
+
+  test("never called, a run's own FormRejectedError ends it Failure", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const refused = new FormRejectedError([]);
+    const exit = await Effect.runPromiseExit(form.submit(() => Effect.fail(refused)));
+    expect(failureOf(exit)).toBe(refused);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Failure", error: refused });
+  });
+
+  test("the caller catches it by its tag, apart from validation's", async () => {
+    using realm = testRealm();
+    const form = SignIn.make(realm);
+    const answer = await Effect.runPromise(
+      form
+        .submit(() => Effect.sync(() => form.reject("credentials")))
+        .pipe(
+          Effect.catchTag("FormInvalidError", () => Effect.succeed("invalid")),
+          Effect.catchTag("FormRejectedError", (error) => Effect.succeed(error.issues[0]?.code)),
+        ),
+    );
+    expect(answer).toBe("credentials");
   });
 
   test("never called, a run's own FormInvalidError ends it Failure", async () => {
@@ -295,9 +407,9 @@ describe("a reject from outside run", () => {
       return undefined;
     });
     expect(failureOf(await (submit as NonNullable<typeof submit>))).toBeInstanceOf(
-      FormInvalidError,
+      FormRejectedError,
     );
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
     stop();
   });
 
@@ -313,9 +425,9 @@ describe("a reject from outside run", () => {
       { scheduler: queueMicrotask },
     );
     const exit = await Effect.runPromiseExit(form.submit(() => Effect.sleep(5)));
-    expect(failureOf(exit)).toBeInstanceOf(FormInvalidError);
-    expect((failureOf(exit) as FormInvalidError).issues).toEqual([]);
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(failureOf(exit)).toBeInstanceOf(FormRejectedError);
+    expect((failureOf(exit) as FormRejectedError).issues).toEqual([]);
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
     stop();
   });
 
@@ -366,7 +478,7 @@ describe("a reject from outside run", () => {
     expect(peek(form.$issues)).toHaveLength(1);
   });
 
-  test("during validation, with no issue, still ends it Invalid", async () => {
+  test("during validation, with no issue, ends it Rejected", async () => {
     using realm = testRealm();
     class Slow extends Form.Class({
       name: "slow",
@@ -383,9 +495,9 @@ describe("a reject from outside run", () => {
     await sleep(5);
     expect(ran).toBe(false);
     form.reject([]);
-    expect(failureOf(await submit)).toBeInstanceOf(FormInvalidError);
+    expect(failureOf(await submit)).toBeInstanceOf(FormRejectedError);
     expect(ran).toBe(true);
-    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Invalid" });
+    expect(peek(form.$submitOutcome)).toEqual({ _tag: "Rejected" });
   });
 });
 
@@ -411,6 +523,8 @@ describe("in the realm", () => {
           return `saved ${outcome.value}`;
         case "Invalid":
           return "fix the form";
+        case "Rejected":
+          return "see the issues";
         case "Failure":
           return outcome.error._tag;
         case "Defect":

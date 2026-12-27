@@ -1764,7 +1764,8 @@ there too.
       event, and command, and the reasons an event may be refused or
       skipped. `Machine.definition(spec, table)` takes a cell for every
       state and event: `ignore(reason)`, `reject(reason)`, or
-      `handle({ to, ignore, reject, commands })`. `Machine(definition,
+      `handle({ to, ignore, reject, ignoreCommands })`, whose `to` names
+      each state's commands (ruling 96). `Machine(definition,
       behavior)` returns a class, as `Form.Class` does, whose behavior holds
       a handler for exactly the handle cells; `make` builds an instance and
       `new` throws. Test 4: the forms' shape, a declaration then a class
@@ -1774,7 +1775,8 @@ there too.
       state or event of another tag. The same checks run at the call, so a
       table JavaScript built, or a cast, fails where it is declared or at
       the send, never later: `sorus-machine/table`, `sorus-machine/behavior`,
-      `sorus-machine/undeclared-outcome`, `sorus-machine/handler-result`.
+      `sorus-machine/undeclared-outcome`, `sorus-machine/handler-result`,
+      and, since ruling 96, `sorus-machine/missing-command`.
       Every state, event, and command is decoded against its schema with
       excess properties refused, and the decoded value is frozen deeply:
       arrays, plain objects, and symbol-keyed fields, not class instances
@@ -1933,18 +1935,19 @@ there too.
       with no path to an end, or a waiting state whose crash event does
       not end the wait; each is a fault a table written by hand can hold, and
       the check reads them in one call (test 1). A path follows the `to`
-      of handle cells, since a cell's `to` and `commands` are a ceiling on
-      what its handler does: a required-command type, which would make a
-      cell's commands a floor, was the alternative, rejected because the
-      check finds the same gap without a second meaning for `commands`
-      (test 5). Decisions taken:
+      of handle cells, since a cell's `to` is a ceiling on where its
+      handler moves. A required-command type was rejected here because
+      the check would find the same gap; it does not, since the check
+      reads cells and a handler that forgot its command passes it.
+      Ruling 96 reverses that part: the commands of a move are exact.
+      Decisions taken:
       - (a) A waiting state that `crashed` leaves out is in
         `waitsForever`, so a new waiting state fails the test until its
         crash event is named. Alternative: skip it, which passes a table
         nobody checked (test 1).
       - (b) A crash event ends the wait when its cell is a handle cell
         that may move to a state that does not wait, or may ask for
-        commands again (`commands` or `ignoreCommands`). An `ignore` or
+        commands again (a list in its `to`, or `ignoreCommands`). An `ignore` or
         `reject` cell, or moves only among waiting states with no
         commands, waits for a reply no runner was asked for (test 1).
       - (c) A `crashed` key that is not a waiting state, a value that is
@@ -1965,6 +1968,105 @@ there too.
       patterns that differ between linters (test 5).
     - Cost: none on a hot path. The interruption fix adds one closure
       flag read when a command ends; `Machine.check` runs only when called.
+
+94. **`Source.inspect` reports ids** (2026-12-27, the owner agreed the
+    beta.3 brief). `Source.inspect(x)` adds `id`, a number for the
+    value's graph node, and `dependencyIds`, the ids of `dependencies` in
+    the same order. A debugger could not tell which box a computed value
+    read, since an unnamed dependency is `"<anonymous>"` and two names may
+    repeat (missing capability, ruling 67). An id is the same for the
+    value's life and never given twice: one counter serves every realm,
+    so an id from one realm never matches a value of another (test 2).
+    Inspect hands out ids, never the observables, since a reference would
+    let any holder of a computed value write the private boxes it reads,
+    such as a form's outcome box (test 1); a tool matches ids against the
+    values it already holds. Alternative: return the dependencies
+    themselves, rejected for that reason. Decisions taken:
+    - (a) The id is written on the first inspection, in a `WeakMap`, not
+      at creation, so making a value, `read`, and `write` pay nothing
+      (test 6 of ruling 71). Alternative: a field on every graph node,
+      which costs every node a slot for a tool's question.
+    - (b) A counter per realm was the alternative, rejected because ids
+      from two realms would then collide in a tool that watches both
+      (test 2).
+    - Cost: none on a hot path; one `WeakMap` lookup per id when
+      inspecting.
+
+95. **A run's rejection is its own outcome and error** (2026-12-27, the
+    owner agreed the beta.3 brief; breaking). `SubmitOutcome` adds
+    `Rejected`, and `submit(run)` fails with a new `FormRejectedError`
+    when `run` called `reject`, on the form or any part of it, even with
+    `[]`, and then succeeded or failed with `FormInvalidError` or
+    `FormRejectedError`. `Invalid` and `FormInvalidError` now mean only
+    that `run` never ran because the form held issues, from its rules or
+    a `reject` still standing from an earlier submit;
+    `submit()` keeps `Effect<Output, FormInvalidError |
+    FormSubmittingError>`. Before, both ends read `Invalid` with
+    `FormInvalidError`, so a caller could not tell "fix the form" from
+    "the server refused" without reading `$issues` (wrong contract,
+    ruling 67: one error answered two conditions the caller handles
+    differently). A `FormInvalidError` or `FormRejectedError` that `run`
+    builds itself with no `reject` call stays `Failure`, as a
+    `FormInvalidError` did, so only the form's own count decides
+    `Rejected`. Alternative: a `reason` field on `FormInvalidError`,
+    rejected because `Effect.catchTag` would then catch both and every
+    handler would branch again. Upgrade: a `switch` over
+    `SubmitOutcome` needs a `Rejected` case, and a caller that caught
+    `FormInvalidError` around `submit(run)` to see a server's refusal
+    catches `FormRejectedError`.
+    - Cost: none on a hot path; the count the submit already compared
+      picks the error.
+
+96. **A move asks for exactly the commands its cell lists** (2026-12-27,
+    the owner agreed the beta.3 brief; breaking). `Machine.handle`'s `to`
+    becomes an object naming, for each state, the commands a move there
+    asks for: `{ to: { Submitting: ["SendPassword"] } }`, and
+    `{ SignedIn: [] }` for none. `kit.to(state, ...commands)` takes the
+    listed commands first, in the order listed, then any number more of
+    that state's commands; a list entry `Machine.optional("Release")` may
+    come only in that tail, so a variable count (a release per held item)
+    and a command on one branch only stay expressible. The `commands`
+    field is removed and `Machine.handle` throws `sorus-machine/table`
+    when it is given. Before, `commands` meant "may ask for": a handler
+    that moved to `Submitting` and forgot `SendPassword` compiled, ran,
+    and waited forever with nothing sent, and `Machine.check` passed it,
+    since it reads cells, not handlers (wrong contract, ruling 67).
+    Ruling 93 rejected a required-command type because the check would
+    find the same gap; it does not. Decisions taken:
+    - (a) A missing or out-of-order listed command is a type error and,
+      at run time, `sorus-machine/missing-command`; an unlisted one keeps
+      `sorus-machine/undeclared-outcome`. Alternative: one code for both,
+      which hides whether the handler forgot work or did work the table
+      never named (test 1).
+    - (b) The listed commands come in the order listed. Alternative: any
+      order, which needs a multiset check per send and a type that
+      enumerates permutations; the order is the table author's to pick
+      (test 5).
+    - (c) A state is waiting when some cell's `to` lists commands for it,
+      optional ones included, so a state reached only with empty lists no
+      longer waits. `Machine.check`'s crash-event rule reads the same
+      lists: a handle cell ends the wait when it may move to a state that
+      does not wait or its `to` or `ignoreCommands` lists a command
+      (test 1).
+    - (d) A command listed twice for one state, required and optional
+      included, throws `sorus-machine/table`, since the tail rule would
+      make the second entry mean nothing (test 2).
+    - (e) `ignoreCommands` stays "may": a skip that releases what a late
+      reply holds is optional work (test 1).
+    - (f) A `kit.to` whose state is a union of tags matches no cell's
+      list and is refused; a handler that picks a state narrows it first.
+      Alternative: accept the union and require the intersection of the
+      lists, which a reader cannot see in the table (test 5).
+    - Upgrade: each handle cell `{ to: ["S"], commands: ["C"] }` becomes
+      `{ to: { S: ["C"] } }` with each command the handler always asks for
+      listed in the order it asks, and `Machine.optional` around one it
+      asks for on some paths only; a cell with several targets lists each.
+      A `crashed` entry for a state entered only without commands now
+      throws `sorus-machine/check`, since that state no longer waits;
+      drop it.
+    - Cost: none on a hot path; the send compares the first commands'
+      tags with the state's list, one string comparison per listed
+      command.
 
 ## Build slices
 

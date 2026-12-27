@@ -45,7 +45,8 @@ manager installs a stale alpha.
 | Export | Does |
 | --- | --- |
 | `Form` | Declares fields, groups, and lists (`Form.Class`), gives parts their rules (`Form.rules`, `Form.checkEffect`), makes a form in a realm (`make`), binds a field to an input (`Form.bind`), ends a form (`Form.dispose`, `Form.status`), and decodes number and date inputs (`Form.NumberInput`, `Form.DateInput`). |
-| `FormInvalidError` | What `submit()` fails with when the form does not decode. |
+| `FormInvalidError` | What `submit()` and `submit(run)` fail with when the form does not decode; `run` never runs. |
+| `FormRejectedError` | What `submit(run)` fails with when `run` called `reject`. |
 | `FormSubmittingError` | What a submit fails with while another `submit(run)` holds the form. |
 
 React hooks are in `@frondruntime/sorus-form-react`.
@@ -91,7 +92,8 @@ The rule for an agent writing code on this package, rule 13 of
     `$isSubmitting` until `run` ends, and refuses a second submit with
     `FormSubmittingError`. A server's refusal goes back through
     `form.reject(issues)` inside `run`, which then succeeds: the submit
-    ends `Invalid`, or `Failure` if `run` fails with its own error. Read
+    ends `Rejected` and fails with `FormRejectedError`, or `Failure` if
+    `run` fails with its own error. Read
     it from `form.$submitOutcome`, never from a box of the application's.
   - A saved record's inputs go to `make`, from a static method when
     computed from the dependencies. Take a refetched record with

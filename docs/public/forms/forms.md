@@ -150,10 +150,10 @@ typed, for a record refetched while the form is open.
   `makeFilter` compiles and stores `params: {}`, since a custom filter has
   no representation; that gap is open.
 - Text is the renderer's. `$issue`, `$error`, `$issues`, `Form.bind`'s
-  `error`, and a `FormInvalidError`'s `issues` hold issues; the kit has no
-  catalog and no locale. A server's answer is mapped to registered codes
-  before `reject`, and a reason the application does not know takes a code
-  of its own, such as `server_rejected`, never the server's text.
+  `error`, and the `issues` of `FormInvalidError` and `FormRejectedError`
+  hold issues; the kit has no catalog and no locale. A server's answer is
+  mapped to registered codes before `reject`; an unknown reason takes its
+  own code, such as `server_rejected`, never the server's text.
 - A number typed into a text box is `Form.NumberInput`, and a day from
   `<input type="date">` is `Form.DateInput`. Empty stores
   `sorus-form/required`; text that is not a finite number stores
@@ -198,8 +198,11 @@ typed, for a record refetched while the form is open.
 - A group's or list's `schema` checks across its parts after each part
   decodes, and may `decodeTo` the shape the form hands on. An issue with a
   path lands on the part it names.
-- An issue placed by `reject` clears on the next change at
-  or below the part it landed on, on `clearIssues`, and on `reset`.
+- A `reject` issue stands until a change at or below its part,
+  `clearIssues()`, or `reset`; until then a submit ends `Invalid`. After a
+  refusal that may go stale, such as a name since freed, `clearIssues()`
+  lets the same input submit; an error a retry may pass, such as a rate
+  limit, is `run`'s own failure, not a `reject`.
 - `Form.checkEffect(field, run, { debounce? })` is a check that answers
   an Effect of issues, such as a request asking whether an email is taken,
   placed as that field's `$issues`. `run` takes the field's `$output`, and
@@ -275,26 +278,23 @@ typed, for a record refetched while the form is open.
   later write is not in it. A view that locks its inputs reads
   `$isSubmitting` beside `disabled`.
 - `$submitOutcome`, on a form only, is how the last `submit(run)` ended:
-  `Success` with `value`, `Invalid`, `Failure` with `error`, `Defect` with
-  `defect`, or `Interrupted`, read from the `Exit` of `run`. A typed failure
-  beside a defect is `Failure`. It is `undefined` before the first submit,
-  during one, and after `submit()` or `reset()`; `reset(value, { keepDirty:
-  true })` and a change keep it, so a view that hides "Saved" once the user
-  types reads `$isDirty` beside it. The hold ends and the outcome lands in
-  one update, so no reader sees the form released with no outcome. A
-  disposed realm gets no write. The payloads are `unknown` on the member,
-  because `run` is given at the call; `submit(run)` stays typed for its
-  caller, and a view narrows `error` with `instanceof` or its `_tag`.
-- A `run` that calls `reject`, on the form or any part of it, even with
-  `[]`, ends the submit `Invalid` when it then succeeds or fails with
-  `FormInvalidError`. On success the submit fails with `FormInvalidError`
-  holding the form's issues, whatever `run` answered.
-- A `run` that fails with any other typed error ends the submit `Failure`
-  and fails it with that error, though the issues it placed stay; a
-  `FormInvalidError` with no `reject` call is a `Failure` too. So a
-  refusal's own error is caught inside `run`, such as by `Effect.catchTag`,
-  which calls `reject` and succeeds. A defect ends the submit `Defect` and
-  an interruption `Interrupted`, rejected or not.
+  `Success` with `value`, `Invalid`, `Rejected`, `Failure` with `error`,
+  `Defect` with `defect`, or `Interrupted`, read from the `Exit` of `run`. A
+  typed failure beside a defect is `Failure`. It is `undefined` before the
+  first submit, during one, and after `submit()` or `reset()`; `reset(value,
+  { keepDirty: true })` and a change keep it, so a view that hides "Saved"
+  once the user types reads `$isDirty` beside it. The hold ends and the
+  outcome lands in one update, so no reader sees the form released with no
+  outcome. A disposed realm gets no write. The payloads are `unknown` on the
+  member, because `run` is given at the call; `submit(run)` stays typed for
+  its caller, and a view narrows `error` with `instanceof` or its `_tag`.
+- A `run` that calls `reject`, even with `[]`, then succeeds or fails with
+  `FormInvalidError` or `FormRejectedError` ends the submit `Rejected` with
+  a `FormRejectedError` of the form's issues. Any other typed error, or
+  either of those with no `reject` call, ends it `Failure` with that error,
+  its issues staying; so a refusal's own error is caught inside `run`, such
+  as by `Effect.catchTag`, which calls `reject` and succeeds. A defect ends
+  it `Defect`, an interruption `Interrupted`.
 - Place a rejection inside `run`. A `tapError` around the submit is too late
   for a request's own typed error. A call counts from when the write of
   `$isSubmitting` returns until `run` answers, even if its issues clear. An
@@ -394,10 +394,10 @@ part, and a part carries its realm, so only `useForm` needs a
 | `Form.Class({ name, dependencies?, fields, schema?, show? })` | A form class. `make(realm, start, dependencies)` makes a form; one with no `dependencies` takes `make(realm, start)`, and `make(realm)` when no field needs a start. |
 | `Form.rules(this, rules)` | The body's `rules` member: writes each part's rules in one update and answers them, so `form.rules.price.$issues` reads a part's own answer. |
 | `Form.checkEffect(field, (output) => Effect<Issues>, { debounce? })` | A computed value of issues, placed as that field's `$issues`. |
-| `form.submit(run)` | `Effect<A, FormInvalidError \| FormSubmittingError \| E, R>`: holds the form, counts, reveals, and answers what `run` answers. |
+| `form.submit(run)` | `Effect<A, FormInvalidError \| FormRejectedError \| FormSubmittingError \| E, R>`: holds the form, counts, reveals, and answers what `run` answers. |
 | `form.submit()` | `Effect<Output, FormInvalidError \| FormSubmittingError>`: counts, reveals, and answers the decoded value; holds nothing. |
 | `form.$submitOutcome` | `Computed<SubmitOutcome \| undefined>`: how the last `submit(run)` ended. |
-| `SubmitOutcome<A, E>` | `Success { value } \| Invalid \| Failure { error } \| Defect { defect } \| Interrupted`. |
+| `SubmitOutcome<A, E>` | `Success { value } \| Invalid \| Rejected \| Failure { error } \| Defect { defect } \| Interrupted`. |
 | `Form.dispose(form)`, `Form.status(form)` | Interrupts the form's runs; `"open"` or `"disposed"`. |
 | `part.at(path)` | The part at `path` below this one, or `undefined`. |
 | `form.reject(issues, { reset?, focus? })` | Places a rejection's issues, resets the parts named, and moves focus. |
@@ -447,7 +447,8 @@ the value is not printed by accident in a log or an inspector.
 | `sorus-form: <entry> holds normalize, and the part is a <kind>; only a field normalizes its input` | `sorus-form/normalize-not-field` | `normalize` in a group's or a list's entry. |
 | `sorus-form: insert got index <n>, outside a list of <length> items` | `sorus-form/index-out-of-range` | `insert`, `move`, or `swap` with an index outside the list. |
 | `sorus-form: remove got key <key>, which names no item of the list` | `sorus-form/unknown-item` | `remove` with a key no item holds. |
-| `sorus-form: the form has <n> issues: ...` | `_tag` `FormInvalidError` | `submit` or `reveal` found issues, or `run` called `reject` and succeeded; `issues` holds each, with its path, and may be empty. |
+| `sorus-form: the form has <n> issues: ...` | `_tag` `FormInvalidError` | `submit` or `reveal` found the form holding issues, from its rules or a `reject` still standing, and no `run` ran; `issues` holds each, with its path. |
+| `sorus-form: the submit was rejected with <n> issues: ...` | `_tag` `FormRejectedError` | `run` called `reject`, even with `[]`, then succeeded or failed with `FormInvalidError` or `FormRejectedError`; `issues` holds the form's issues, with their paths, and may be empty. |
 | `sorus-form: a submit is already running; $isSubmitting reads true until it ends` | `_tag` `FormSubmittingError` | A submit while `submit(run)` holds the form. It counts nothing. |
 | `sorus-form-react: useFormContext(<Class>) found no FormProvider above with a form of that class` | `sorus-form-react/no-form` | `useFormContext` with no provider of that class above it. |
 

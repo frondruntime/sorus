@@ -6,7 +6,7 @@
  */
 
 import { check } from "./check.ts";
-import { definition, handle, ignore, reject } from "./definition.ts";
+import { definition, handle, ignore, optional, reject } from "./definition.ts";
 import { attachScoped } from "./effect.ts";
 import { attach, attached, Machine as machineClass } from "./machine.ts";
 import { spec } from "./spec.ts";
@@ -18,6 +18,7 @@ export const Machine = Object.assign(machineClass, {
   ignore,
   reject,
   handle,
+  optional,
   attach,
   attached,
   attachScoped,

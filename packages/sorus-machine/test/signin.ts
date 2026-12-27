@@ -33,11 +33,14 @@ export const spec = Machine.spec({
   ignore: ["stale", "late", "settled"],
 });
 
-const reply = Machine.handle({ to: ["Collecting", "Challenge", "SignedIn"], ignore: ["stale"] });
+const reply = Machine.handle({
+  to: { Collecting: [], Challenge: [], SignedIn: [] },
+  ignore: ["stale"],
+});
 
 export const definition = Machine.definition(spec, {
   Collecting: {
-    Submit: Machine.handle({ to: ["Submitting"], commands: ["SendPassword"] }),
+    Submit: Machine.handle({ to: { Submitting: ["SendPassword"] } }),
     Verify: Machine.reject("inactive"),
     CodeRequired: Machine.ignore("late"),
     Accepted: Machine.ignore("late"),
@@ -47,26 +50,34 @@ export const definition = Machine.definition(spec, {
   Submitting: {
     Submit: Machine.reject("busy"),
     Verify: Machine.reject("inactive"),
-    CodeRequired: Machine.handle({ to: ["Challenge"], ignore: ["stale"] }),
-    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"], ignoreCommands: ["Release"] }),
-    Failed: Machine.handle({ to: ["Collecting"], ignore: ["stale"] }),
-    Restart: Machine.handle({ to: ["Collecting"] }),
+    CodeRequired: Machine.handle({ to: { Challenge: [] }, ignore: ["stale"] }),
+    Accepted: Machine.handle({
+      to: { SignedIn: [] },
+      ignore: ["stale"],
+      ignoreCommands: ["Release"],
+    }),
+    Failed: Machine.handle({ to: { Collecting: [] }, ignore: ["stale"] }),
+    Restart: Machine.handle({ to: { Collecting: [] } }),
   },
   Challenge: {
     Submit: Machine.reject("inactive"),
-    Verify: Machine.handle({ to: ["Verifying"], commands: ["SendCode"] }),
+    Verify: Machine.handle({ to: { Verifying: ["SendCode"] } }),
     CodeRequired: Machine.ignore("late"),
     Accepted: Machine.ignore("late"),
     Failed: Machine.ignore("late"),
-    Restart: Machine.handle({ to: ["Collecting"] }),
+    Restart: Machine.handle({ to: { Collecting: [] } }),
   },
   Verifying: {
     Submit: Machine.reject("busy"),
     Verify: Machine.reject("busy"),
     CodeRequired: Machine.ignore("late"),
-    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"], ignoreCommands: ["Release"] }),
+    Accepted: Machine.handle({
+      to: { SignedIn: [] },
+      ignore: ["stale"],
+      ignoreCommands: ["Release"],
+    }),
     Failed: reply,
-    Restart: Machine.handle({ to: ["Collecting"] }),
+    Restart: Machine.handle({ to: { Collecting: [] } }),
   },
   SignedIn: {
     Submit: Machine.reject("inactive"),
@@ -74,7 +85,7 @@ export const definition = Machine.definition(spec, {
     CodeRequired: Machine.ignore("late"),
     Accepted: Machine.ignore("late"),
     Failed: Machine.ignore("late"),
-    Restart: Machine.handle({ to: ["Collecting"] }),
+    Restart: Machine.handle({ to: { Collecting: [] } }),
   },
 });
 

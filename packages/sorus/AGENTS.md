@@ -331,12 +331,12 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
       an empty box.
     - Submit with an Effect method of the class that calls
       `this.submit(run)`, or `useSubmit(form, run)` in React: it fails with
-      `FormInvalidError` after showing and focusing the issues, holds
-      `$isSubmitting` until `run` ends, and refuses a second submit with
-      `FormSubmittingError`. A server's refusal goes back through
-      `form.reject(issues)` inside `run`, which then succeeds: the submit
-      ends `Invalid`, or `Failure` if `run` fails with its own error. Read
-      it from `form.$submitOutcome`, never from a box of the application's.
+      `FormInvalidError` after showing the issues, holds `$isSubmitting`
+      until `run` ends, and refuses a second submit. A server's refusal is
+      `form.reject(issues)` inside `run`: the submit ends `Rejected`, and
+      the issue stands (the same input resubmits `Invalid`) until a change
+      or `clearIssues()`. An error a retry may clear, such as a rate limit,
+      is `run`'s own failure. Read it from `form.$submitOutcome`.
     - A saved record's inputs go to `make`, from a static method when
       computed from the dependencies. Take a refetched record with
       `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
@@ -357,12 +357,12 @@ no other entry. `@frondruntime/sorus-effect` holds every member of
     - Declare `Machine.spec({ states, events, commands, reject, ignore })`
       with Effect field schemas, then `Machine.definition(spec, table)` with
       a cell for every state and event: `Machine.ignore(reason)`,
-      `Machine.reject(reason)`, or `Machine.handle({ to, ignore, reject,
-      commands, ignoreCommands })`. An impossible pair is `ignore` with a
-      reason, never left out or a do-nothing handler. Write the table in literals with no spread, and test it with `Machine.check`.
-    - `behavior` holds a handler for every handle cell and no other. A
-      handler is pure: it returns `kit.to(state, ...commands)`,
-      `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
+      `Machine.reject(reason)`, or `Machine.handle({ to: { Submitting:
+      ["SendPassword"] }, ignore, reject, ignoreCommands })`, whose `to`
+      lists each state's exact commands (`Machine.optional("X")` for one a move may skip). An impossible pair is `ignore` with a reason, never
+      left out or a do-nothing handler. Write the table in literals with no spread, and test it with `Machine.check`.
+    - `behavior` holds a handler for every handle cell and no other. A handler is pure: it returns `kit.to(state, ...commands)`, the listed
+      ones first and in order, `kit.ignore(reason, ...commands)`, or `kit.reject(reason)`, never
       sends, writes, stages, fetches, or reads the clock (only a send
       throws), and puts data that must match the state in the state.
     - Work a move needs is a command, done by the one runner
@@ -493,7 +493,8 @@ Pass `{ name }` to `Computed.make`, `Box.make`, `Computed.fn`,
 (`Computed.make(this.realm, (read) => ..., { name: "Todos.remaining" })`)
 and its errors name it. A `Model.boxField` takes no name, so its errors say
 `$observable`. `Source.inspect($x)` reports what a value read and
-why it last recomputed.
+why it last recomputed; its `dependencyIds` match the `id` that
+`Source.inspect` reports for each value read.
 
 ## No lint rule for reads in render
 

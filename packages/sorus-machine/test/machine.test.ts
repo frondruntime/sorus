@@ -9,7 +9,7 @@ import {
   type UpdateRecord,
   ValueRejectedError,
 } from "@frondruntime/sorus";
-import { testRealm } from "@frondruntime/sorus/testing";
+import { held, testRealm } from "@frondruntime/sorus/testing";
 import { Schema } from "effect";
 import { Box as SchemaBox } from "../../sorus-effect/src/index.ts";
 import { Machine } from "../src/index.ts";
@@ -263,12 +263,12 @@ describe("the schema decides every value", () => {
     });
     const smallDefinition = Machine.definition(small, {
       Off: {
-        Toggle: Machine.handle({ to: ["On"], commands: ["Beep"] }),
+        Toggle: Machine.handle({ to: { On: ["Beep"] } }),
         Set: Machine.reject("off"),
       },
       On: {
-        Toggle: Machine.handle({ to: ["Off"] }),
-        Set: Machine.handle({ to: ["On"], ignore: ["same"] }),
+        Toggle: Machine.handle({ to: { Off: [] } }),
+        Set: Machine.handle({ to: { On: [] }, ignore: ["same"] }),
       },
     });
     let mode = "ok";
@@ -276,7 +276,7 @@ describe("the schema decides every value", () => {
       Off: {
         Toggle: (_state, _event, kit) => {
           if (mode === "bad-state") {
-            return kit.to({ _tag: "On", level: "high" } as never);
+            return kit.to({ _tag: "On", level: "high" } as never, { _tag: "Beep", times: 1 });
           }
           if (mode === "bad-command") {
             return kit.to({ _tag: "On", level: 1 }, {
@@ -286,7 +286,7 @@ describe("the schema decides every value", () => {
             } as never);
           }
           if (mode === "undeclared-to") {
-            return kit.to({ _tag: "Off" } as never);
+            return kit.to({ _tag: "Off" } as never, { _tag: "Beep", times: 1 });
           }
           if (mode === "undeclared-reason") {
             return kit.ignore("same" as never);
@@ -333,6 +333,74 @@ describe("the schema decides every value", () => {
   });
 });
 
+describe("a move asks for exactly the commands its state lists", () => {
+  const exact = Machine.spec({
+    states: { Idle: {}, Held: {}, Done: {} },
+    events: { Hold: { mode: Schema.String } },
+    commands: { Audit: {}, Release: { item: Schema.String } },
+  });
+  const exactDefinition = Machine.definition(exact, {
+    Idle: {
+      Hold: Machine.handle({ to: { Held: ["Audit", Machine.optional("Release")], Done: [] } }),
+    },
+    Held: { Hold: Machine.handle({ to: { Done: [] } }) },
+    Done: { Hold: Machine.handle({ to: { Idle: [] } }) },
+  });
+  const audit = { _tag: "Audit" } as const;
+  const release = (item: string) => ({ _tag: "Release", item }) as const;
+  class Holder extends Machine(exactDefinition, {
+    Idle: {
+      Hold: (_state, event, kit) => {
+        switch (event.mode) {
+          case "missing":
+            return kit.to({ _tag: "Held" } as never);
+          case "out-of-order":
+            return kit.to({ _tag: "Held" }, release("a") as never, audit as never);
+          case "extra-to-done":
+            return kit.to({ _tag: "Done" } as never, audit as never);
+          case "tail":
+            return kit.to({ _tag: "Held" }, audit, release("a"), release("b"));
+          default:
+            return kit.to({ _tag: "Held" }, audit);
+        }
+      },
+    },
+    Held: { Hold: (_state, _event, kit) => kit.to({ _tag: "Done" }) },
+    Done: { Hold: (_state, _event, kit) => kit.to({ _tag: "Idle" }) },
+  }) {}
+
+  test("the listed commands come first, in order, then any number of optional ones", () => {
+    using realm = testRealm();
+    const holder = Holder.make(realm, { _tag: "Idle" });
+    const sent: Array<string> = [];
+    const detach = Machine.attach(holder, (command) =>
+      sent.push(command._tag === "Release" ? `Release:${command.item}` : command._tag),
+    );
+    holder.send({ _tag: "Hold", mode: "tail" });
+    expect(holder.peek()).toEqual({ _tag: "Held" });
+    expect(sent).toEqual(["Audit", "Release:a", "Release:b"]);
+    detach();
+  });
+
+  test("a missing, out-of-order, or unlisted command is refused and the state stays", () => {
+    using realm = testRealm();
+    const holder = Holder.make(realm, { _tag: "Idle" });
+    using _attached = held(Machine.attach(holder, () => {}));
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["missing", "sorus-machine/missing-command"],
+      ["out-of-order", "sorus-machine/missing-command"],
+      ["extra-to-done", "sorus-machine/undeclared-outcome"],
+    ];
+    for (const [mode, code] of cases) {
+      expect([mode, codeOf(() => holder.send({ _tag: "Hold", mode }))]).toEqual([mode, code]);
+      expect(holder.peek()).toEqual({ _tag: "Idle" });
+    }
+    expect(() => holder.send({ _tag: "Hold", mode: "missing" })).toThrow(
+      /moved to Held asking for \[\]; its cell's to\.Held requires \[Audit\] first, in that order/,
+    );
+  });
+});
+
 describe("what a handler returns is checked, not trusted", () => {
   const two = Machine.spec({
     states: { A: {}, B: {}, C: {} },
@@ -340,9 +408,9 @@ describe("what a handler returns is checked, not trusted", () => {
     commands: { Ping: {}, Pong: {} },
   });
   const twoDefinition = Machine.definition(two, {
-    A: { Go: Machine.handle({ to: ["B"], commands: ["Ping"] }) },
-    B: { Go: Machine.handle({ to: ["A"] }) },
-    C: { Go: Machine.handle({ to: ["A"] }) },
+    A: { Go: Machine.handle({ to: { B: ["Ping"] } }) },
+    B: { Go: Machine.handle({ to: { A: [] } }) },
+    C: { Go: Machine.handle({ to: { A: [] } }) },
   });
   type Any = (...args: ReadonlyArray<unknown>) => unknown;
   const machineReturning = (outcome: (kit: { to: Any }) => unknown) =>
@@ -400,18 +468,18 @@ describe("what a handler returns is checked, not trusted", () => {
     class Loader extends Machine(
       Machine.definition(loading, {
         Idle: {
-          Load: Machine.handle({ to: ["Loading", "Done"], commands: ["Fetch"] }),
+          Load: Machine.handle({ to: { Loading: ["Fetch"], Done: [] } }),
           Reset: Machine.reject("busy"),
           Loaded: Machine.reject("busy"),
         },
         Loading: {
           Load: Machine.reject("busy"),
           Reset: Machine.reject("busy"),
-          Loaded: Machine.handle({ to: ["Done"] }),
+          Loaded: Machine.handle({ to: { Done: [] } }),
         },
         Done: {
           Load: Machine.reject("busy"),
-          Reset: Machine.handle({ to: ["Idle"] }),
+          Reset: Machine.handle({ to: { Idle: [] } }),
           Loaded: Machine.reject("busy"),
         },
       }),
@@ -479,13 +547,15 @@ describe("the table is checked when it is built", () => {
     ).toBe("sorus-machine/spec");
     const tiny = Machine.spec({ states: { A: {}, B: {} }, events: { Go: {} } });
     expect(
-      codeOf(() => Machine.definition(tiny, { A: { Go: Machine.handle({ to: ["B"] }) } } as never)),
+      codeOf(() =>
+        Machine.definition(tiny, { A: { Go: Machine.handle({ to: { B: [] } }) } } as never),
+      ),
     ).toBe("sorus-machine/table");
     expect(
       codeOf(() =>
         Machine.definition(tiny, {
-          A: { Go: Machine.handle({ to: ["C"] } as never) },
-          B: { Go: Machine.handle({ to: ["A"] }) },
+          A: { Go: Machine.handle({ to: { C: [] } } as never) },
+          B: { Go: Machine.handle({ to: { A: [] } }) },
         } as never),
       ),
     ).toBe("sorus-machine/table");
@@ -493,7 +563,7 @@ describe("the table is checked when it is built", () => {
       codeOf(() =>
         Machine.definition(tiny, {
           A: { Go: Machine.ignore("nope" as never) },
-          B: { Go: Machine.handle({ to: ["A"] }) },
+          B: { Go: Machine.handle({ to: { A: [] } }) },
         }),
       ),
     ).toBe("sorus-machine/table");
@@ -503,33 +573,138 @@ describe("the table is checked when it is built", () => {
       commands: { Ping: {} },
       ignore: ["skip"],
     });
-    for (const cell of [
-      { kind: "handle", to: [], ignore: ["skip"], reject: [], commands: [], ignoreCommands: [] },
-      {
-        kind: "handle",
-        to: [],
-        ignore: ["skip"],
-        reject: [],
-        commands: ["Ping"],
-        ignoreCommands: ["Ping"],
-      },
-      { kind: "handle", to: ["A"], ignore: [], reject: [], commands: [], ignoreCommands: ["Ping"] },
-      {
-        kind: "handle",
-        to: ["A"],
-        ignore: ["skip"],
-        reject: [],
-        commands: [],
-        ignoreCommands: ["Pong"],
-      },
-    ]) {
-      expect(codeOf(() => Machine.definition(withCommands, { A: { Go: cell } } as never))).toBe(
-        "sorus-machine/table",
-      );
+    const cells: ReadonlyArray<readonly [string, unknown]> = [
+      [
+        "a commands field",
+        {
+          kind: "handle",
+          to: { A: [] },
+          ignore: [],
+          reject: [],
+          commands: ["Ping"],
+          ignoreCommands: [],
+        },
+      ],
+      ["a to array", { kind: "handle", to: ["A"], ignore: [], reject: [], ignoreCommands: [] }],
+      [
+        "a to of no states",
+        { kind: "handle", to: {}, ignore: ["skip"], reject: [], ignoreCommands: [] },
+      ],
+      [
+        "an undeclared command",
+        { kind: "handle", to: { A: ["Pong"] }, ignore: [], reject: [], ignoreCommands: [] },
+      ],
+      [
+        "a list that is not an array",
+        { kind: "handle", to: { A: "Ping" }, ignore: [], reject: [], ignoreCommands: [] },
+      ],
+      [
+        "a command listed twice",
+        {
+          kind: "handle",
+          to: { A: ["Ping", Machine.optional("Ping")] },
+          ignore: [],
+          reject: [],
+          ignoreCommands: [],
+        },
+      ],
+      [
+        "an undeclared ignoreCommands entry",
+        { kind: "handle", to: { A: [] }, ignore: ["skip"], reject: [], ignoreCommands: ["Pong"] },
+      ],
+    ];
+    for (const [name, cell] of cells) {
+      expect([
+        name,
+        codeOf(() => Machine.definition(withCommands, { A: { Go: cell } } as never)),
+      ]).toEqual([name, "sorus-machine/table"]);
     }
+    expect(() =>
+      Machine.definition(withCommands, {
+        A: { Go: Machine.handle({ to: { A: [] }, commands: ["Ping"] } as never) },
+      } as never),
+    ).toThrow(
+      /to names each state's commands, as in \{ to: \{ Submitting: \["SendPassword"\] \} \}/,
+    );
+    // Machine.handle refuses the old field at its own call, not later in the definition.
+    expect(() => Machine.handle({ to: { A: [] }, commands: ["Ping"] } as never)).toThrow(
+      /Machine\.handle takes no commands: to names each state's commands/,
+    );
+    // A hidden `commands` field is still the old field.
+    const hidden = Object.defineProperty(
+      { kind: "handle", to: { A: [] }, ignore: [], reject: [], ignoreCommands: [] },
+      "commands",
+      { value: ["Ping"], enumerable: false },
+    );
+    expect(() => Machine.definition(withCommands, { A: { Go: hidden } } as never)).toThrow(
+      /takes no commands/,
+    );
+    // An optional entry is a plain object, so it is read once like the rest of the cell.
+    let entryReads = 0;
+    const shiftyEntry = Object.create(
+      { marker: true },
+      {
+        kind: { value: "optional", enumerable: true },
+        command: {
+          enumerable: true,
+          get: () => (++entryReads === 1 ? "Ping" : "Pong"),
+        },
+      },
+    );
+    expect(() =>
+      Machine.definition(withCommands, {
+        A: {
+          Go: {
+            kind: "handle",
+            to: { A: [shiftyEntry] },
+            ignore: [],
+            reject: [],
+            ignoreCommands: [],
+          },
+        },
+      } as never),
+    ).toThrow(/as an array of commands, each a string or Machine\.optional/);
+    // A cell is read once: a getter that answers differently on each read cannot pass the
+    // check with one value and leave another in the copy or in waiting.
+    let reads = 0;
+    const shifty = {
+      kind: "handle",
+      get to() {
+        reads += 1;
+        return reads === 1 ? { A: [] } : { A: ["Ping", "Pong"] };
+      },
+      ignore: [],
+      reject: [],
+      ignoreCommands: [],
+    };
+    const steady = Machine.definition(withCommands, { A: { Go: shifty } } as never);
+    expect(reads).toBe(1);
+    expect((steady.table as never as { A: { Go: unknown } }).A.Go).toEqual(
+      Machine.handle({ to: { A: [] } }),
+    );
+    expect(steady.waiting).toEqual([]);
+    let listReads = 0;
+    const shiftyList = {
+      kind: "handle",
+      to: {
+        get A() {
+          listReads += 1;
+          return listReads === 1 ? ["Ping"] : [];
+        },
+      },
+      ignore: [],
+      reject: [],
+      ignoreCommands: [],
+    };
+    const listed = Machine.definition(withCommands, { A: { Go: shiftyList } } as never);
+    expect(listReads).toBe(1);
+    expect((listed.table as never as { A: { Go: unknown } }).A.Go).toEqual(
+      Machine.handle({ to: { A: ["Ping"] } }),
+    );
+    expect(listed.waiting).toEqual(["A"]);
     const tinyDefinition = Machine.definition(tiny, {
-      A: { Go: Machine.handle({ to: ["B"] }) },
-      B: { Go: Machine.handle({ to: ["A"] }) },
+      A: { Go: Machine.handle({ to: { B: [] } }) },
+      B: { Go: Machine.handle({ to: { A: [] } }) },
     });
     expect(
       codeOf(() =>
@@ -554,9 +729,30 @@ describe("the table is checked when it is built", () => {
     );
   });
 
-  test("waiting lists the states a cell with commands enters", () => {
+  test("waiting lists the states some cell's to lists commands for", () => {
     expect([...definition.waiting].sort()).toEqual(["Submitting", "Verifying"]);
     expect(spec).toBeDefined();
+    const narrow = Machine.spec({
+      states: { Idle: {}, Busy: {}, Held: {} },
+      events: { Go: {}, Stop: {} },
+      commands: { Work: {} },
+    });
+    const narrowDefinition = Machine.definition(narrow, {
+      Idle: {
+        Go: Machine.handle({ to: { Busy: ["Work"], Held: [] } }),
+        Stop: Machine.handle({ to: { Held: [Machine.optional("Work")] } }),
+      },
+      Busy: {
+        Go: Machine.handle({ to: { Idle: [] } }),
+        Stop: Machine.handle({ to: { Idle: [] } }),
+      },
+      Held: {
+        Go: Machine.handle({ to: { Idle: [] } }),
+        Stop: Machine.handle({ to: { Idle: [] } }),
+      },
+    });
+    // Held is reached with no command from Go, but Stop may ask for Work, so Held waits.
+    expect([...narrowDefinition.waiting].sort()).toEqual(["Busy", "Held"]);
   });
 });
 
@@ -782,7 +978,9 @@ describe("against the rest of Sorus", () => {
     expect(signIn.peek()).toEqual({ _tag: "SignedIn" });
     detach();
     const tiny = Machine.spec({ states: { A: {} }, events: { Go: {} } });
-    const tinyDefinition = Machine.definition(tiny, { A: { Go: Machine.handle({ to: ["A"] }) } });
+    const tinyDefinition = Machine.definition(tiny, {
+      A: { Go: Machine.handle({ to: { A: [] } }) },
+    });
     let self: { send(event: { _tag: "Go" }): undefined } | undefined;
     class Loop extends Machine(tinyDefinition, {
       A: {
@@ -801,8 +999,8 @@ describe("against the rest of Sorus", () => {
     using realm = testRealm();
     const tiny = Machine.spec({ states: { A: {}, B: {} }, events: { Go: {} } });
     const tinyDefinition = Machine.definition(tiny, {
-      A: { Go: Machine.handle({ to: ["B"] }) },
-      B: { Go: Machine.handle({ to: ["A"] }) },
+      A: { Go: Machine.handle({ to: { B: [] } }) },
+      B: { Go: Machine.handle({ to: { A: [] } }) },
     });
     let other: { send(event: { _tag: "Go" }): undefined } | undefined;
     class Outer extends Machine(tinyDefinition, {

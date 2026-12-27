@@ -13,6 +13,8 @@
     "A name that starts with $ is observable (a box, computed value, atom or collection); everything else is plain readonly data.",
     "Read observables only with the read a place hands out (Computed.make, Realm.watch, Realm.autorun, Realm.update, Realm.untracked, useSelect); outside them use Source.peek or Realm.untracked.",
     "Write only inside Realm.update(realm, (read, write) => ...): write($box, value), write.modify for arrays and plain objects, write.upsert/remove/replaceAll for collections.",
-    "Import Sorus modules from @frondruntime/sorus or @frondruntime/sorus-effect in a file, never both; hooks come from @frondruntime/sorus-react."
+    "Import Sorus modules from @frondruntime/sorus or @frondruntime/sorus-effect in a file, never both; hooks come from @frondruntime/sorus-react.",
+    "A form submits with form.submit(run): it fails with FormInvalidError when the form holds issues, from its rules or a reject still standing (run never runs), and with FormRejectedError when run called form.reject(issues); $submitOutcome reads Invalid or Rejected. Catch them apart with Effect.catchTag.",
+    "In sorus-machine, Machine.handle's to names each state's exact commands, as in { to: { Submitting: [\"SendPassword\"] } }: kit.to takes those commands first, in that order, then any of them again; wrap a command needed on some paths only in Machine.optional, and never pass a commands field."
   ]
 }

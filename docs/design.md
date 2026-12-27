@@ -858,7 +858,12 @@ structured logger records more than `{}`.
 ## Inspection
 
 `Source.inspect($x)` takes a box, a computed value, or an atom and returns
-`{ name, realm, dependencies, observers, lastReason }`.
+`{ id, name, realm, dependencies, dependencyIds, observers, lastReason, stages }`.
+
+- `id` is a number for the graph node behind the value, the same for the
+  value's life and never given twice: one counter serves every realm. A
+  `WeakMap` holds it, written on the first inspection, so making a value,
+  reading it, and writing it pay nothing for ids.
 
 - `name` is the `name` option the observable was made with; an unnamed
   dependency is reported as `"<anonymous>"`.
@@ -867,6 +872,11 @@ structured logger records more than `{}`.
   compares it: realms are told apart by identity.
 - `dependencies` are what the last run read, each once, in read order.
   Inspecting runs nothing, so a stale value reports its last run.
+- `dependencyIds` are the ids of `dependencies`, in the same order. Inspect
+  reports ids, never the observables: a reference would let any holder of
+  a computed value write the private boxes it reads, such as a form's
+  outcome box. A tool matches an id against the values it holds, and an id
+  it matches to nothing is an input it was not handed.
 - `observers` is the observer count.
 - `lastReason` says why a named computed value last recomputed: the first
   run, or which source changed. Anything else reports `undefined`.
@@ -1920,7 +1930,9 @@ owner tracks its status; a second tracker in the form would be a second
 place to read one fact. The cost: one box per form, one write in the
 update that already ends the hold, and an integer the form compares around
 `run` to see a `reject` inside it; nothing on `read`, `write`, or a
-recompute.
+recompute. That count splits the two refusals (ruling 95): validation's
+issues end the submit `Invalid` with `FormInvalidError` before `run` runs,
+and a `reject` inside `run` ends it `Rejected` with `FormRejectedError`.
 The request a submit runs, its retries, and optimistic updates stay the
 application's: `run` is its Effect, and the kit holds the form around it,
 so a second click starts nothing without 15 lines in every view. Before
@@ -1956,7 +1968,9 @@ box's check, and the runner, `effect.ts` `Machine.attachScoped`, and
 - **A send.** `send` decodes the event, finds the cell for the current
   state and the event, and runs the handler with a kit typed by the cell.
   The kit returns tagged outcomes; the send checks each against the cell's
-  `to`, `ignore`, `reject`, and `commands`, decodes the new state and the
+  `to`, `ignore`, `reject`, and `ignoreCommands`, requires the commands
+  `to` lists for the new state first and in order (`missing-command`),
+  decodes the new state and the
   commands, and writes the next value inside `Realm.update`, joining an
   update already open. A module counter, raised while any handler runs,
   refuses a send to any machine from inside a handler; the kit freezes

@@ -7,7 +7,13 @@
 
 import type { Computed, Realm } from "@frondruntime/sorus";
 import { Effect, Schema } from "effect";
-import { type Last, Machine, type Spec as MachineSpec } from "../src/index.ts";
+import {
+  type Kit,
+  type Last,
+  Machine,
+  type Spec as MachineSpec,
+  type Outcome,
+} from "../src/index.ts";
 import { definition, SignIn, type spec } from "./signin.ts";
 
 declare const realm: Realm;
@@ -112,70 +118,70 @@ const small = Machine.spec({
 });
 
 Machine.definition(small, {
-  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }), Set: Machine.reject("off") },
   On: {
-    Toggle: Machine.handle({ to: ["Off"] }),
-    Set: Machine.handle({ to: ["On"], ignore: ["same"] }),
+    Toggle: Machine.handle({ to: { Off: [] } }),
+    Set: Machine.handle({ to: { On: [] }, ignore: ["same"] }),
   },
 });
 
 Machine.definition(small, {
   // @ts-expect-error: a missing cell
-  Off: { Toggle: Machine.handle({ to: ["On"] }) },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }) },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 // @ts-expect-error: a missing state
 Machine.definition(small, {
-  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }), Set: Machine.reject("off") },
 });
 
 Machine.definition(small, {
-  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("off") },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
   // @ts-expect-error: a state the spec does not declare
   Dim: {},
 });
 
 Machine.definition(small, {
   Off: {
-    Toggle: Machine.handle({ to: ["On"] }),
+    Toggle: Machine.handle({ to: { On: [] } }),
     Set: Machine.reject("off"),
     // @ts-expect-error: an event the spec does not declare
     Kick: Machine.reject("off"),
   },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 Machine.definition(small, {
   // @ts-expect-error: a reason the spec does not declare
-  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.reject("nope") },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }), Set: Machine.reject("nope") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 Machine.definition(small, {
   // @ts-expect-error: a reject reason used as an ignore reason
-  Off: { Toggle: Machine.handle({ to: ["On"] }), Set: Machine.ignore("off") },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { On: [] } }), Set: Machine.ignore("off") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 Machine.definition(small, {
   // @ts-expect-error: a to that names no state
-  Off: { Toggle: Machine.handle({ to: ["Dim"] }), Set: Machine.reject("off") },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { Dim: [] } }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 Machine.definition(small, {
   // @ts-expect-error: a command the spec does not declare
-  Off: { Toggle: Machine.handle({ to: ["On"], commands: ["Ring"] }), Set: Machine.reject("off") },
-  On: { Toggle: Machine.handle({ to: ["Off"] }), Set: Machine.ignore("same") },
+  Off: { Toggle: Machine.handle({ to: { On: ["Ring"] } }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
 });
 
 const smallDefinition = Machine.definition(small, {
-  Off: { Toggle: Machine.handle({ to: ["On"], commands: ["Beep"] }), Set: Machine.reject("off") },
+  Off: { Toggle: Machine.handle({ to: { On: ["Beep"] } }), Set: Machine.reject("off") },
   On: {
-    Toggle: Machine.handle({ to: ["Off"] }),
-    Set: Machine.handle({ to: ["On"], ignore: ["same"] }),
+    Toggle: Machine.handle({ to: { Off: [] } }),
+    Set: Machine.handle({ to: { On: [] }, ignore: ["same"] }),
   },
 });
 
@@ -199,14 +205,14 @@ Machine(smallDefinition, {
 });
 
 Machine(smallDefinition, {
-  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" }) },
   // @ts-expect-error: a missing handler
   On: { Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }) },
 });
 
 Machine(smallDefinition, {
   Off: {
-    Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }),
+    Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" }),
     // @ts-expect-error: a handler for a reject cell
     Set: (_state: never, _event: never, kit: never) => kit,
   },
@@ -217,7 +223,7 @@ Machine(smallDefinition, {
 });
 
 Machine(smallDefinition, {
-  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" }) },
   On: {
     // @ts-expect-error: a move to a state the cell's to does not list
     Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 2 }),
@@ -226,7 +232,7 @@ Machine(smallDefinition, {
 });
 
 Machine(smallDefinition, {
-  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" }) },
   On: {
     Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }),
     // @ts-expect-error: a reason the cell does not list
@@ -235,7 +241,7 @@ Machine(smallDefinition, {
 });
 
 Machine(smallDefinition, {
-  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }) },
+  Off: { Toggle: (_state, _event, kit) => kit.to({ _tag: "On", level: 1 }, { _tag: "Beep" }) },
   On: {
     // @ts-expect-error: a command the cell does not list
     Toggle: (_state, _event, kit) => kit.to({ _tag: "Off" }, { _tag: "Beep" }),
@@ -307,7 +313,7 @@ const twoStates = Machine.spec({
   ignore: ["idle"],
 });
 const twoTable = Machine.definition(twoStates, {
-  A: { Go: Machine.handle({ to: ["B"] }) },
+  A: { Go: Machine.handle({ to: { B: [] } }) },
   B: { Go: Machine.ignore("idle") },
 });
 export class HandBuilt extends Machine(twoTable, {
@@ -329,7 +335,7 @@ export class QuietWithHandler extends Machine(quietTable, {
 // A cell chosen by a condition may be a handle cell or not: no behavior compiles for it.
 declare const handled: boolean;
 const mixedTable = Machine.definition(twoStates, {
-  A: { Go: handled ? Machine.handle({ to: ["B"] }) : Machine.ignore("idle") },
+  A: { Go: handled ? Machine.handle({ to: { B: [] } }) : Machine.ignore("idle") },
   B: { Go: Machine.ignore("idle") },
 });
 // @ts-expect-error: the mixed cell needs an entry, and no handler fits it
@@ -338,3 +344,158 @@ export class MixedWith extends Machine(mixedTable, {
   // @ts-expect-error: no handler is assignable to a cell that may be an ignore cell
   A: { Go: (_state, _event, kit) => kit.to({ _tag: "B" }) },
 }) {}
+
+// A move asks for exactly the commands its cell lists for the state it enters:
+// the required ones first, in the order listed, then any of the state's commands.
+const exact = Machine.spec({
+  states: {
+    Idle: {},
+    Submitting: { attempt: Schema.Number },
+    Held: { items: Schema.Number },
+    Done: {},
+  },
+  events: { Submit: { attempt: Schema.Number }, Hold: { items: Schema.Number }, Finish: {} },
+  commands: {
+    SendPassword: { attempt: Schema.Number },
+    Audit: {},
+    Release: { item: Schema.Number },
+  },
+  ignore: ["late"],
+});
+const exactTable = Machine.definition(exact, {
+  Idle: {
+    Submit: Machine.handle({ to: { Submitting: ["SendPassword"] } }),
+    Hold: Machine.handle({ to: { Held: ["Audit", Machine.optional("Release")], Done: [] } }),
+    Finish: Machine.ignore("late"),
+  },
+  Submitting: {
+    Submit: Machine.ignore("late"),
+    Hold: Machine.ignore("late"),
+    Finish: Machine.handle({ to: { Done: [] } }),
+  },
+  Held: {
+    Submit: Machine.ignore("late"),
+    Hold: Machine.ignore("late"),
+    Finish: Machine.handle({ to: { Done: [Machine.optional("Release")] } }),
+  },
+  Done: {
+    Submit: Machine.ignore("late"),
+    Hold: Machine.ignore("late"),
+    Finish: Machine.ignore("late"),
+  },
+});
+type Exact = typeof exact extends MachineSpec<infer S> ? S : never;
+declare const submitKit: Kit<Exact, typeof exactTable.table.Idle.Submit>;
+declare const holdKit: Kit<Exact, typeof exactTable.table.Idle.Hold>;
+declare const finishKit: Kit<Exact, typeof exactTable.table.Held.Finish>;
+const send = { _tag: "SendPassword", attempt: 1 } as const;
+const held = { _tag: "Held", items: 2 } as const;
+const audit = { _tag: "Audit" } as const;
+const release = { _tag: "Release", item: 1 } as const;
+
+submitKit.to({ _tag: "Submitting", attempt: 1 }, send);
+// The listed commands, then any more of the state's commands.
+submitKit.to({ _tag: "Submitting", attempt: 1 }, send, send);
+// @ts-expect-error: the move forgets SendPassword, which its cell lists for Submitting
+submitKit.to({ _tag: "Submitting", attempt: 1 });
+// @ts-expect-error: Audit is not listed for Submitting
+submitKit.to({ _tag: "Submitting", attempt: 1 }, send, audit);
+// @ts-expect-error: extra is not a field of Submitting
+submitKit.to({ _tag: "Submitting", attempt: 1, extra: 1 }, send);
+
+// An optional command may come in the tail any number of times, or not at all.
+holdKit.to(held, audit);
+holdKit.to(held, audit, release);
+holdKit.to(held, audit, release, release);
+holdKit.to({ _tag: "Done" });
+finishKit.to({ _tag: "Done" });
+finishKit.to({ _tag: "Done" }, release, release);
+// @ts-expect-error: Audit, required for Held, comes first
+holdKit.to(held, release, audit);
+// @ts-expect-error: Held without Audit
+holdKit.to(held);
+// @ts-expect-error: Audit is listed for Held, not for Done
+holdKit.to({ _tag: "Done" }, audit);
+declare const flag: boolean;
+export const branched = flag ? holdKit.to({ _tag: "Done" }) : holdKit.to(held, audit);
+// A state of two lists: which commands it needs is not known, so it does not compile.
+declare const either: { readonly _tag: "Held"; readonly items: number } | { readonly _tag: "Done" };
+// @ts-expect-error: no single list fits a state that may be Held or Done
+holdKit.to(either);
+
+// A list whose type lost its entries' order (a widened array) or a list a condition chose: which
+// commands the move requires is not known, so the move does not compile.
+const widened: Array<"SendPassword"> = ["SendPassword"];
+const widenedCell = Machine.handle({ to: { Submitting: widened } });
+declare const widenedKit: Kit<Exact, typeof widenedCell>;
+// @ts-expect-error: the widened list may require SendPassword, so a move without it is refused
+widenedKit.to({ _tag: "Submitting", attempt: 1 });
+const chosenCell = Machine.handle({
+  to: { Submitting: flag ? ["SendPassword"] : [Machine.optional("SendPassword")] },
+});
+declare const chosenKit: Kit<Exact, typeof chosenCell>;
+// @ts-expect-error: one of the two lists requires SendPassword
+chosenKit.to({ _tag: "Submitting", attempt: 1 });
+// A tuple of union entries says no order either: two Pings would pass where the list holds one.
+const swapped = [flag ? "SendPassword" : "Audit", flag ? "Audit" : "SendPassword"] as const;
+const swappedCell = Machine.handle({ to: { Submitting: swapped } });
+declare const swappedKit: Kit<Exact, typeof swappedCell>;
+// @ts-expect-error: which command comes first is not known, so no move compiles
+swappedKit.to({ _tag: "Submitting", attempt: 1 }, send, send);
+// A condition between optional entries names two commands; the list holds one, so no move compiles.
+const eitherOptional = [flag ? Machine.optional("Release") : Machine.optional("Audit")] as const;
+const eitherOptionalCell = Machine.handle({ to: { Done: eitherOptional } });
+declare const eitherOptionalKit: Kit<Exact, typeof eitherOptionalCell>;
+// @ts-expect-error: the list may hold only Audit, so asking for Release is not checked
+eitherOptionalKit.to({ _tag: "Done" }, { _tag: "Release", item: 1 });
+const eitherListCell = Machine.handle({
+  to: { Done: flag ? [Machine.optional("Release")] : [Machine.optional("Audit")] },
+});
+declare const eitherListKit: Kit<Exact, typeof eitherListCell>;
+// @ts-expect-error: the two lists name different commands, so no move compiles
+eitherListKit.to({ _tag: "Done" });
+const looseEither: Array<ReturnType<typeof Machine.optional<"Release" | "Audit">>> = [];
+const looseEitherCell = Machine.handle({ to: { Done: looseEither } });
+declare const looseEitherKit: Kit<Exact, typeof looseEitherCell>;
+// @ts-expect-error: an optional entry typed with two commands names neither for sure
+looseEitherKit.to({ _tag: "Done" });
+
+// A list of optional commands alone requires nothing, however it is typed.
+const loose: Array<ReturnType<typeof Machine.optional<"Release">>> = [];
+const looseCell = Machine.handle({ to: { Done: loose } });
+declare const looseKit: Kit<Exact, typeof looseCell>;
+looseKit.to({ _tag: "Done" });
+
+// An outcome built for one cell answers only a cell that requires the same commands.
+const optionalCell = Machine.handle({ to: { Submitting: [Machine.optional("SendPassword")] } });
+declare const optionalKit: Kit<Exact, typeof optionalCell>;
+// @ts-expect-error: Idle.Submit requires SendPassword, which this outcome's cell made optional
+export const borrowed: Outcome<Exact, typeof exactTable.table.Idle.Submit> = optionalKit.to({
+  _tag: "Submitting",
+  attempt: 1,
+});
+export const same: Outcome<Exact, typeof exactTable.table.Idle.Submit> = submitKit.to(
+  { _tag: "Submitting", attempt: 1 },
+  send,
+);
+
+// The brief's probe, inside a behavior: forgetting SendPassword is a type error.
+export class Forgets extends Machine(exactTable, {
+  Idle: {
+    Submit: (_state, event, kit) =>
+      // @ts-expect-error: the move forgets SendPassword
+      kit.to({ _tag: "Submitting", attempt: event.attempt }),
+    Hold: (_state, event, kit) => kit.to({ _tag: "Held", items: event.items }, { _tag: "Audit" }),
+  },
+  Submitting: { Finish: (_state, _event, kit) => kit.to({ _tag: "Done" }) },
+  Held: { Finish: (_state, _event, kit) => kit.to({ _tag: "Done" }) },
+}) {}
+
+// The table: to names declared states and commands; commands is gone.
+Machine.definition(small, {
+  // @ts-expect-error: Dim is not a state of the spec
+  Off: { Toggle: Machine.handle({ to: { On: [], Dim: [] } }), Set: Machine.reject("off") },
+  On: { Toggle: Machine.handle({ to: { Off: [] } }), Set: Machine.ignore("same") },
+});
+// @ts-expect-error: commands is gone; to lists each state's commands
+Machine.handle({ to: { On: [] }, commands: ["Beep"] });

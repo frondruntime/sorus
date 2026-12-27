@@ -30,22 +30,22 @@ const spec = Machine.spec({
 // #region definition
 const definition = Machine.definition(spec, {
   Collecting: {
-    Submit: Machine.handle({ to: ["Submitting"], commands: ["SendPassword"] }),
+    Submit: Machine.handle({ to: { Submitting: ["SendPassword"] } }),
     Accepted: Machine.ignore("late"),
     Failed: Machine.ignore("late"),
     SignOut: Machine.ignore("signed-out"),
   },
   Submitting: {
     Submit: Machine.reject("busy"),
-    Accepted: Machine.handle({ to: ["SignedIn"], ignore: ["stale"] }),
-    Failed: Machine.handle({ to: ["Collecting"], ignore: ["stale"] }),
-    SignOut: Machine.handle({ to: ["Collecting"] }),
+    Accepted: Machine.handle({ to: { SignedIn: [] }, ignore: ["stale"] }),
+    Failed: Machine.handle({ to: { Collecting: [] }, ignore: ["stale"] }),
+    SignOut: Machine.handle({ to: { Collecting: [] } }),
   },
   SignedIn: {
     Submit: Machine.reject("signed-in"),
     Accepted: Machine.ignore("late"),
     Failed: Machine.ignore("late"),
-    SignOut: Machine.handle({ to: ["Collecting"] }),
+    SignOut: Machine.handle({ to: { Collecting: [] } }),
   },
 });
 // #endregion

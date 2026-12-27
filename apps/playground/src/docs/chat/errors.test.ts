@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 // Backs the claims docs/public/guides/errors.md makes about the samples in `errors.ts`.
 import { afterEach, expect, test } from "bun:test";
-import { Realm } from "@frondruntime/sorus";
+import { Realm, Source } from "@frondruntime/sorus";
 import { inspectCanSend, kindOf } from "./errors.ts";
 import { app } from "./realm.ts";
 import { $composer, openRoom, typeText } from "./state.ts";
@@ -10,11 +10,14 @@ afterEach(() => {
   typeText("");
 });
 
-test("Source.inspect reports the name, realm, dependencies, observers, and why it last recomputed", () => {
-  expect(inspectCanSend()).toEqual({
+test("Source.inspect reports the id, name, realm, dependencies and their ids, observers, and why it last recomputed", () => {
+  const inspected = inspectCanSend();
+  expect(inspected).toEqual({
+    id: expect.any(Number),
     name: "canSend",
     realm: "app",
     dependencies: ["composer", "connection"],
+    dependencyIds: [Source.inspect($composer).id, expect.any(Number)],
     observers: 1,
     lastReason: "composer changed",
     stages: [],

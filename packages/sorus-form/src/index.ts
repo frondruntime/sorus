@@ -54,6 +54,7 @@ export {
   type BareCode,
   type CheckParams,
   FormInvalidError,
+  FormRejectedError,
   FormSubmittingError,
   type Issue,
   type IssueCode,

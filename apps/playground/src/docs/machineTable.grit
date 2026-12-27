@@ -40,8 +40,18 @@ or {
       JsConditionalExpression(),
       JsLogicalExpression(),
       JsBinaryExpression()
-    } as $value,
-    register_diagnostic(span=$value, message="sorus-machine: list states, commands, and reasons in Machine.handle as arrays of string literals.")
+    } as $value where { $value <: not within `Machine.optional($command)` },
+    register_diagnostic(span=$value, message="sorus-machine: list states, reasons, and each state's commands in Machine.handle as string literals, wrapping a command that may be left out in Machine.optional.")
+  },
+  `Machine.handle($options)` where {
+    $options <: contains JsObjectExpression() as $entry where {
+      $entry <: within JsArrayExpression()
+    },
+    register_diagnostic(span=$entry, message="sorus-machine: list states, reasons, and each state's commands in Machine.handle as string literals, wrapping a command that may be left out in Machine.optional.")
+  },
+  `Machine.optional($command)` where {
+    $command <: not JsStringLiteralExpression(),
+    register_diagnostic(span=$command, message="sorus-machine: name the command in Machine.optional as a string literal.")
   },
   `$pattern = Machine` where {
     $pattern <: JsObjectBindingPattern(),

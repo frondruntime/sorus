@@ -32,9 +32,13 @@ Each value carries its tag in `_tag`.
 and every event, so a pair nobody thought about does not compile.
 `Machine.reject(reason)` refuses the event and `Machine.ignore(reason)`
 skips it, both with a reason the spec declares. `Machine.handle({ to,
-ignore?, reject?, commands? })` runs a handler, which may move only to a
-state in `to`, skip or refuse only with the reasons listed, and ask only
-for the commands listed.
+ignore?, reject?, ignoreCommands? })` runs a handler, which may move only
+to a state `to` names, skip or refuse only with the reasons listed. `to`
+names, for each state, the commands a move there asks for:
+`{ Submitting: ["SendPassword"] }` is a move that must ask for
+`SendPassword`, `{ SignedIn: [] }` one that asks for nothing. A command
+that is needed on some paths only, or a number of times, is written
+`Machine.optional("Release")`: a move may ask for it, or not.
 
 <!-- region machines.ts#definition -->
 
@@ -42,7 +46,18 @@ for the commands listed.
 exactly the handle cells: a missing one and one for an `ignore` or `reject`
 cell do not compile. A handler takes the state and the event, narrowed to
 their tags, and a kit typed by its cell: `kit.to(state, ...commands)`,
-`kit.ignore(reason, ...commands)`, `kit.reject(reason)`. An ignore keeps
+`kit.ignore(reason, ...commands)`, `kit.reject(reason)`. `kit.to` takes the
+commands its cell lists for that state first, in the order listed, then any
+number of that state's commands again, optional ones included, so a move
+that leaves a required command out, puts it out of order, or asks for one
+the cell does not list does not compile. A list whose type does not say
+which commands it holds, in order, compiles no move to that state: an
+`Array<"SendPassword">`, an entry chosen by a condition, required or
+optional, and lists a condition chose between that name different commands.
+Write the list inline, or give each case its own cell. A send checks the same at run
+time, for a cell JavaScript built or a cast: a missing or out-of-order
+command throws `sorus-machine/missing-command` and an unlisted one
+`sorus-machine/undeclared-outcome`. An ignore keeps
 the state and reports the ignore in `$last`; the commands it asks for are
 those the cell lists in `ignoreCommands`, such as releasing what a stale
 reply carried, and they do not make the state a waiting one. A class may add members, which
@@ -172,18 +187,21 @@ result. It is pure: it reads the definition and runs nothing.
   the `to` of handle cells; an `ignore` or `reject` cell keeps the state.
   Each list judges every state on its own, so an unreachable state with no
   path to `final` is in both.
-- `waitsForever` lists the waiting states, those a move with commands
-  enters, whose crash event cannot end the wait. `crashed` names, for each
+- `waitsForever` lists the waiting states, those some cell's `to` lists
+  commands for, whose crash event cannot end the wait. `crashed` names, for each
   waiting state, the event `onCrash` sends from it. The event ends the wait
   when its cell is a handle cell that may move to a state that does not
-  wait, or may ask for commands again (`commands` or `ignoreCommands`); an
+  wait, or may ask for commands again (a list in its `to`, or its
+  `ignoreCommands`); an
   `ignore` or `reject` cell, or a move only among waiting states without
   commands, leaves the machine waiting for a reply no runner was asked
   for. A waiting state `crashed` leaves out is listed too, so a new
   waiting state fails the test until its crash event is named.
-- A cell's `to` and `commands` are what its handler may do, not what it
-  does: a path the table allows counts even when the handler never takes
-  it. The check reads the table, never the handlers.
+- A cell's `to` names where its handler may move, not where it does: a
+  path the table allows counts even when the handler never takes it. A
+  state waits when some cell lists commands for it, so a move there whose
+  list holds only `Machine.optional` commands may ask for none and still
+  wait. The check reads the table, never the handlers.
 - An `initial` or a `final` state the spec does not declare, an empty or
   repeated `final`, and a `crashed` entry whose key is not a waiting state
   or whose value is not a declared event throw `sorus-machine/check`, as
@@ -194,7 +212,9 @@ result. It is pure: it reads the definition and runs nothing.
 Write the table out: an object literal passed to `Machine.definition`, with
 literal keys and no spread; each reason in `Machine.ignore` and
 `Machine.reject` a string literal; `Machine.handle`'s options an object
-literal whose states, commands, and reasons are arrays of string literals;
+literal whose `to` is an object literal of states to arrays of command
+names, each a string literal or `Machine.optional` of one, and whose
+reasons and `ignoreCommands` are arrays of string literals;
 and `Machine.handle`, `Machine.ignore`, and `Machine.reject` called on
 `Machine`, not destructured from it. The table is where a reader, person
 or agent, sees every move a machine may make, and a tool that reads the
@@ -252,8 +272,18 @@ or {
       JsConditionalExpression(),
       JsLogicalExpression(),
       JsBinaryExpression()
-    } as $value,
-    register_diagnostic(span=$value, message="sorus-machine: list states, commands, and reasons in Machine.handle as arrays of string literals.")
+    } as $value where { $value <: not within `Machine.optional($command)` },
+    register_diagnostic(span=$value, message="sorus-machine: list states, reasons, and each state's commands in Machine.handle as string literals, wrapping a command that may be left out in Machine.optional.")
+  },
+  `Machine.handle($options)` where {
+    $options <: contains JsObjectExpression() as $entry where {
+      $entry <: within JsArrayExpression()
+    },
+    register_diagnostic(span=$entry, message="sorus-machine: list states, reasons, and each state's commands in Machine.handle as string literals, wrapping a command that may be left out in Machine.optional.")
+  },
+  `Machine.optional($command)` where {
+    $command <: not JsStringLiteralExpression(),
+    register_diagnostic(span=$command, message="sorus-machine: name the command in Machine.optional as a string literal.")
   },
   `$pattern = Machine` where {
     $pattern <: JsObjectBindingPattern(),
@@ -269,7 +299,8 @@ or {
 | `Machine.spec({ states, events, commands?, reject?, ignore? })` | The spec: each group a record of tags to records of field schemas; `reject` and `ignore` arrays of reasons. |
 | `Machine.definition(spec, table)` | The definition: `table` holds a cell for every state and event. |
 | `Machine.ignore(reason)`, `Machine.reject(reason)` | A cell that skips or refuses the event for `reason`. |
-| `Machine.handle({ to?, ignore?, reject?, commands?, ignoreCommands? })` | A cell whose handler moves to a state in `to`, asking for commands among `commands`, or skips or refuses with a listed reason; a skip may ask for commands among `ignoreCommands`. |
+| `Machine.handle({ to?, ignore?, reject?, ignoreCommands? })` | A cell whose handler moves to a state `to` names, asking for the commands `to` lists for it, in order, then any of them again; or skips or refuses with a listed reason. A skip may ask for commands among `ignoreCommands`. |
+| `Machine.optional(command)` | An entry of a `to` list that a move may leave out or repeat. |
 | `Machine(definition, behavior)` | The class; `behavior` holds a handler for every handle cell. |
 | `Class.make(realm, initial, { name? })` | A machine in `realm` at `initial`. `name` names its box, `<name>.state`, `<name>.last`, and each send's update `<name>.send`. |
 | `Class.transition(state, event)` | One step outside any realm: `{ kind: "to", state, commands }`, `{ kind: "ignore", reason, commands }`, or `{ kind: "reject", reason }`. |

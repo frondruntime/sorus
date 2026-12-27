@@ -162,7 +162,7 @@ import { ObservableRealm } from "@frondruntime/sorus/internal";
 import { testRealm } from "@frondruntime/sorus/testing";
 import { Box as SchemaBox } from "@frondruntime/sorus-effect";
 import { RealmProvider, useRealm, useValue } from "@frondruntime/sorus-react";
-import { Form, FormInvalidError } from "@frondruntime/sorus-form";
+import { Form, FormInvalidError, FormRejectedError } from "@frondruntime/sorus-form";
 import { useField, useForm } from "@frondruntime/sorus-form-react";
 import { Machine } from "@frondruntime/sorus-machine";
 
@@ -193,13 +193,17 @@ void fromHook;
 if (typeof RealmProvider !== "function" || typeof useValue !== "function") {
   fail("sorus-react exports no hooks");
 }
-if (typeof Form.Class !== "function" || typeof FormInvalidError !== "function") {
+if (typeof Form.Class !== "function" || typeof FormInvalidError !== "function" || typeof FormRejectedError !== "function") {
   fail("sorus-form exports no Form module");
 }
 if (typeof useField !== "function" || typeof useForm !== "function") {
   fail("sorus-form-react exports no hooks");
 }
-if (typeof Machine !== "function" || typeof Machine.spec !== "function") {
+if (
+  typeof Machine !== "function" ||
+  typeof Machine.spec !== "function" ||
+  typeof Machine.optional !== "function"
+) {
   fail("sorus-machine exports no Machine module");
 }
 console.log("runtime ok");

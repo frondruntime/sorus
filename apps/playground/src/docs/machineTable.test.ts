@@ -52,9 +52,25 @@ test("each shape the rule refuses fails it", () => {
     ["Machine.ignore(reason);", "reason as a string literal"],
     ["Machine.reject(`busy`);", "reason as a string literal"],
     ["Machine.handle(options);", "options inline"],
-    ['Machine.handle({ to: [IDLE], commands: ["Send"] });', "arrays of string literals"],
-    ["Machine.handle({ to: ['Idle'], ...extra });", "arrays of string literals"],
-    ['const to = ["Idle"] as const; Machine.handle({ to });', "arrays of string literals"],
+    ["Machine.handle({ to: { Busy: [SEND] } });", "as string literals"],
+    ["Machine.handle({ to: { [IDLE]: [] } });", "as string literals"],
+    ['Machine.handle({ to: { Busy: [optional("Send")] } });', "as string literals"],
+    ["Machine.handle({ to: { Idle: [] }, ...extra });", "as string literals"],
+    ["const to = { Idle: [] } as const; Machine.handle({ to });", "as string literals"],
+    ["Machine.handle({ to: { Busy: [Machine.optional(name)] } });", "command in Machine.optional"],
+    ['Machine.handle({ to: { Busy: [Machine.optional("Audit"), SEND] } });', "as string literals"],
+    [
+      'Machine.handle({ to: { Busy: [{ kind: "optional", command: "Send" }] } });',
+      "as string literals",
+    ],
+    [
+      'Machine.handle({ to: { Idle: ["A"], Busy: [{ kind: "optional", command: "Send" }] } });',
+      "as string literals",
+    ],
+    [
+      'Machine.handle({ to: { Idle: [Machine.optional("A")], Busy: [Machine.optional("B"), SEND] } });',
+      "as string literals",
+    ],
     ["const { handle } = Machine;", "not destructured"],
     ["let { ignore } = Machine;", "not destructured"],
     ["var { reject } = Machine;", "not destructured"],
@@ -66,7 +82,7 @@ test("each shape the rule refuses fails it", () => {
   }
   expect(
     lint(
-      'Machine.definition(spec, { Idle: { Send: Machine.handle({ to: ["Busy"], ignore: ["late"], commands: ["Send"], ignoreCommands: ["Release"] }), Done: Machine.ignore("late") } });',
+      'Machine.definition(spec, { Idle: { Send: Machine.handle({ to: { Busy: ["Send", Machine.optional("Audit")], Done: [] }, ignore: ["late"], ignoreCommands: ["Release"] }), Done: Machine.ignore("late") } });',
     ),
   ).toEqual([]);
 });

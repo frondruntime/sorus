@@ -28,6 +28,7 @@
 import {
   type Box,
   Computed,
+  isSorusError,
   type Read,
   Realm,
   SorusUsageError,
@@ -54,7 +55,8 @@ import {
 } from "./declare.ts";
 import {
   type BareCode,
-  FormInvalidError,
+  type FormInvalidError,
+  FormRejectedError,
   FormSubmittingError,
   type Issue,
   type PathIssue,
@@ -84,8 +86,11 @@ export interface RejectOptions<F> {
  * the same four cases reads with the same `switch`.
  *
  * - `Success`: `run` answered `value`.
- * - `Invalid`: validation found issues, or `reject` was called, even with
- *   `[]`, and `run` then succeeded or failed with `FormInvalidError`.
+ * - `Invalid`: the form held issues, from its rules or a `reject` still
+ *   standing, and `run` never ran.
+ * - `Rejected`: `reject` was called during the hold, even with `[]`, and
+ *   `run` then succeeded or failed with `FormInvalidError` or
+ *   `FormRejectedError`.
  * - `Failure`: `run` failed with `error`.
  * - `Defect`: `run` died of `defect`.
  * - `Interrupted`: `Form.dispose`, the realm's dispose, or the caller ended it.
@@ -93,6 +98,7 @@ export interface RejectOptions<F> {
 export type SubmitOutcome<A = unknown, E = unknown> =
   | { readonly _tag: "Success"; readonly value: A }
   | { readonly _tag: "Invalid" }
+  | { readonly _tag: "Rejected" }
   | { readonly _tag: "Failure"; readonly error: E }
   | { readonly _tag: "Defect"; readonly defect: unknown }
   | { readonly _tag: "Interrupted" };
@@ -125,13 +131,16 @@ export interface Form<F, D, Output, Dirty = DirtyRecord<F>> extends Group<F, Out
    * other submit fails with `FormSubmittingError`. `Form.dispose`
    * interrupts the run. Answers what `run` answers, and records how it ended
    * in `$submitOutcome`. A `run` that calls `reject`, on the form or any part
-   * of it, even with `[]`, and then succeeds or fails with `FormInvalidError`,
-   * ends `Invalid` and fails with `FormInvalidError`. Any other typed failure
-   * of `run` ends `Failure`, even after `reject`.
+   * of it, even with `[]`, and then succeeds or fails with `FormInvalidError`
+   * or `FormRejectedError`, ends `Rejected` and fails with `FormRejectedError`.
+   * Validation that finds issues ends `Invalid` and fails with
+   * `FormInvalidError` before `run` runs. Any other typed failure of `run`
+   * ends `Failure`, even after `reject`, and so does a `FormInvalidError` or
+   * `FormRejectedError` that `run` fails with when no `reject` was called.
    */
   submit<A, E, R>(
     run: (output: Output) => Effect.Effect<A, E, R>,
-  ): Effect.Effect<A, FormInvalidError | FormSubmittingError | E, R>;
+  ): Effect.Effect<A, FormInvalidError | FormRejectedError | FormSubmittingError | E, R>;
   /**
    * Answers a rejection from outside, such as a server's, in one update:
    * resets the parts named, places the issues where their paths point, and
@@ -433,17 +442,28 @@ export const Class: ClassFunction = ((
         const forget = onDispose(this.realm, () => lifetime.dispose());
         const rejectionsBefore = this.scope.rejections.count;
         let ran = false;
+        // Each FormRejectedError this submit built: the outcome is `Rejected`
+        // only when the error the caller receives is one of them, so a cause
+        // that holds another failure first reads as that failure.
+        const refusals = new Set<unknown>();
+        const rejected = (): boolean => this.scope.rejections.count !== rejectionsBefore;
+        const refuse = (): FormRejectedError => {
+          const refusal = new FormRejectedError(peek(this.$issues));
+          refusals.add(refusal);
+          return refusal;
+        };
         const held = this.reveal().pipe(
           Effect.flatMap((output) => {
             ran = true;
             return run(output);
           }),
           // A `reject` call during the hold refused the run, whatever it
-          // answered: the caller sees the form's issues, as validation's.
-          Effect.flatMap((value) =>
-            this.scope.rejections.count === rejectionsBefore
-              ? Effect.succeed(value)
-              : Effect.fail(new FormInvalidError(peek(this.$issues))),
+          // answered: the caller sees the form's issues as a rejection.
+          Effect.flatMap((value) => (rejected() ? Effect.fail(refuse()) : Effect.succeed(value))),
+          // `mapError` keeps a defect beside the error, where a catch would
+          // turn the error into a defect.
+          Effect.mapError((error) =>
+            !refusals.has(error) && ran && rejected() && isRefusal(error) ? refuse() : error,
           ),
         );
         return this.lifetime.until(held).pipe(
@@ -455,10 +475,7 @@ export const Class: ClassFunction = ((
                 // reader sees the form released with no outcome.
                 Realm.update(this.realm, (_read, write) => {
                   write(holder, false);
-                  write(
-                    this.outcomeBox,
-                    outcomeOf(exit, ran, this.scope.rejections.count !== rejectionsBefore),
-                  );
+                  write(this.outcomeBox, outcomeOf(exit, ran, refusals));
                   return undefined;
                 });
               }
@@ -507,20 +524,21 @@ export const Class: ClassFunction = ((
 
 /**
  * How a held submit's exit reads as an outcome. A typed failure wins over a
- * defect beside it; validation's `FormInvalidError`, and one after a `reject`
- * call, are `Invalid`.
+ * defect beside it; validation's `FormInvalidError` is `Invalid`, and the
+ * `FormRejectedError` that follows a `reject` call is `Rejected`.
  */
 const outcomeOf = (
   exit: Exit.Exit<unknown, unknown>,
   ran: boolean,
-  rejected: boolean,
+  refusals: ReadonlySet<unknown>,
 ): SubmitOutcome => {
   if (Exit.isSuccess(exit)) return { _tag: "Success", value: exit.value };
   const cause = exit.cause;
   if (Cause.hasFails(cause)) {
     const error = Cause.findErrorOption(cause);
     const value = error._tag === "Some" ? error.value : undefined;
-    if (value instanceof FormInvalidError && (!ran || rejected)) return { _tag: "Invalid" };
+    if (!ran && tagOf(value) === "FormInvalidError") return { _tag: "Invalid" };
+    if (refusals.has(value)) return { _tag: "Rejected" };
     return { _tag: "Failure", error: value };
   }
   if (Cause.hasDies(cause)) {
@@ -529,6 +547,19 @@ const outcomeOf = (
   }
   return { _tag: "Interrupted" };
 };
+
+/** An error a run fails with that a `reject` call before it turns into `FormRejectedError`. */
+const isRefusal = (error: unknown): boolean =>
+  tagOf(error) === "FormInvalidError" || tagOf(error) === "FormRejectedError";
+
+/**
+ * A Sorus error's `_tag`, matched by brand so a copy of sorus-form bundled
+ * apart from this one still counts. The tag is read untyped: a package
+ * that compiles this file without sorus-core in its graph does not see the
+ * form's `SorusErrorByTag` entries.
+ */
+const tagOf = (error: unknown): unknown =>
+  isSorusError(error) ? (error as { readonly _tag?: unknown })._tag : undefined;
 
 /** A form made by `Form.Class`. */
 // biome-ignore lint/suspicious/noExplicitAny: any form, for `dispose` and `status`.

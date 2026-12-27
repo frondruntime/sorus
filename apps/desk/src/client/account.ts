@@ -183,7 +183,7 @@ export class AccountForm extends Form.Class({
    * Saves through `submit(run)`: the form holds `$isSubmitting` until the
    * exchange answers and records how the save ended in `$submitOutcome`. A
    * refusal is placed with `reject` inside the run, so the save ends
-   * `Invalid`; a failed request or answer ends `Failure` with its message.
+   * `Rejected`; a failed request or answer ends `Failure` with its message.
    */
   save(): Effect.Effect<void> {
     return this.submit((decoded) => {

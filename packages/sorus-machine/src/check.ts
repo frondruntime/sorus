@@ -8,8 +8,8 @@
 
 import { SorusUsageError } from "@frondruntime/sorus";
 import {
+  type AnyHandleCell,
   type Definition,
-  type HandleCell,
   isDefinition,
   type Table,
   type TagOf,
@@ -75,11 +75,11 @@ const reach = (from: Iterable<string>, edges: ReadonlyMap<string, ReadonlySet<st
 /**
  * Checks `definition` for what its types cannot refuse: `unreachable`, the
  * states no path from `initial` enters; `stuck`, the states with no path to
- * a state in `final`; and `waitsForever`, the waiting states (those a move
- * with commands enters) whose event in `crashed` cannot end the wait. An
- * event ends it when its cell is a handle cell that may move to a state
- * that does not wait, or may ask for commands again (a move's `commands` or
- * a skip's `ignoreCommands`). A path follows the `to` of handle cells;
+ * a state in `final`; and `waitsForever`, the waiting states (those some
+ * cell's `to` lists commands for) whose event in `crashed` cannot end the
+ * wait. An event ends it when its cell is a handle cell that may move to a
+ * state that does not wait, or may ask for commands again (a list of its
+ * `to` or its `ignoreCommands`). A path follows the `to` of handle cells;
  * `ignore` and `reject` cells keep the state. Each list judges every state
  * on its own, so an unreachable state with no path to a final state is in
  * both. Throws `SorusUsageError` (`sorus-machine/check`) for a definition
@@ -123,7 +123,7 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
   for (const [state, event] of Object.entries(crashed)) {
     if (!waiting.has(state)) {
       throw checkError(
-        `takes in crashed only waiting states, those a move with commands enters; "${state}" is not one`,
+        `takes in crashed only waiting states, those some cell's to lists commands for; "${state}" is not one`,
       );
     }
     if (typeof event !== "string" || !spec.eventTags.includes(event)) {
@@ -141,7 +141,7 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
       if (cell?.kind !== "handle") {
         continue;
       }
-      for (const to of (cell as HandleCell<string, string, string, string, string>).to) {
+      for (const to of Object.keys((cell as AnyHandleCell).to)) {
         forward.set(state, (forward.get(state) ?? new Set()).add(to));
         backward.set(to, (backward.get(to) ?? new Set()).add(state));
       }
@@ -159,10 +159,11 @@ export const check = <S extends SpecTypes, T extends Table<S>>(
     if (cell?.kind !== "handle") {
       return false;
     }
-    const handled = cell as HandleCell<string, string, string, string, string>;
+    const handled = cell as AnyHandleCell;
+    const moves = Object.entries(handled.to);
     return (
-      handled.to.some((to) => !waiting.has(to)) ||
-      handled.commands.length > 0 ||
+      moves.some(([to]) => !waiting.has(to)) ||
+      moves.some(([, list]) => (list ?? []).length > 0) ||
       handled.ignoreCommands.length > 0
     );
   };

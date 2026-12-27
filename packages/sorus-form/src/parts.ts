@@ -54,8 +54,9 @@ export interface Scope {
   /**
    * How many times `reject` ran on a part of the form. A submit takes it once
    * it has written its hold and compares it when its run ends: a call
-   * counted between them ends it `Invalid` when the run succeeds or fails with
-   * `FormInvalidError`, and any other failure of the run keeps its own outcome.
+   * counted between them ends it `Rejected` when the run succeeds or fails with
+   * `FormInvalidError` or `FormRejectedError`, and any other failure of the run
+   * keeps its own outcome.
    * Not tracked: nothing reads it in a read.
    */
   readonly rejections: { count: number };

@@ -3,6 +3,7 @@ import {
   type Field,
   Form,
   type FormInvalidError,
+  type FormRejectedError,
   type FormSubmittingError,
   type Issue,
   type PathIssue,
@@ -69,9 +70,9 @@ class SignInForm extends Form.Class({
    * the form, and the password is reset, not cleared: the empty password is
    * not the user's mistake.
    */
-  signIn(): Effect.Effect<Credentials, FormInvalidError | FormSubmittingError> {
-    // The rejection is placed inside the run, so the submit ends `Invalid`
-    // and fails with the form's issues, as a validation failure does.
+  signIn(): Effect.Effect<Credentials, FormInvalidError | FormRejectedError | FormSubmittingError> {
+    // The rejection is placed inside the run, so the submit ends `Rejected`
+    // and fails with FormRejectedError, which carries the form's issues.
     return this.submit((credentials) =>
       this.dependencies.signIn(credentials).pipe(
         Effect.as(credentials),
