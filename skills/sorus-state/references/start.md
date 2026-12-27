@@ -107,6 +107,7 @@ const openRoom = (roomId: string) => {
 
 - [Why Sorus](https://sorus.frondruntime.dev/docs/start/why.md): the principles, their costs, and the packages.
 - [Coming from MobX](https://sorus.frondruntime.dev/docs/start/mobx.md): the Sorus call for each MobX one.
+- [Vocabulary](https://sorus.frondruntime.dev/docs/reference/vocabulary.md): one word per concept, and the rejected ones.
 - [Realms](realms.md): where state lives and when it ends.
 - [Boxes and computed](boxes.md): boxes, computed values, atoms, models.
 - [Schema-checked boxes](https://sorus.frondruntime.dev/docs/effect/boxes.md): the same calls on Effect Schema.

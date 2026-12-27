@@ -159,6 +159,10 @@
         {
           "label": "Error messages",
           "slug": "reference/errors"
+        },
+        {
+          "label": "Vocabulary",
+          "slug": "reference/vocabulary"
         }
       ]
     }
