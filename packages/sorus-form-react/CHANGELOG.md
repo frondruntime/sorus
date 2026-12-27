@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.0.0-beta.3](https://github.com/frondruntime/sorus/compare/sorus-form-react-v1.0.0-beta.2...sorus-form-react-v1.0.0-beta.3) (2026-12-27)
+
+
+### Miscellaneous Chores
+
+* **sorus-form-react:** Synchronize sorus versions
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @frondruntime/sorus bumped to 1.0.0-beta.3
+    * @frondruntime/sorus-form bumped to 1.0.0-beta.3
+    * @frondruntime/sorus-react bumped to 1.0.0-beta.3
+  * peerDependencies
+    * @frondruntime/sorus bumped from ^1.0.0-beta.2 to ^1.0.0-beta.3
+    * @frondruntime/sorus-form bumped from 1.0.0-beta.2 to 1.0.0-beta.3
+    * @frondruntime/sorus-react bumped from ^1.0.0-beta.2 to ^1.0.0-beta.3
+
 ## [1.0.0-beta.2](https://github.com/frondruntime/sorus/compare/sorus-form-react-v1.0.0-beta.1...sorus-form-react-v1.0.0-beta.2) (2026-12-26)
 
 

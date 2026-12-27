@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.0.0-beta.3](https://github.com/frondruntime/sorus/compare/sorus-v1.0.0-beta.2...sorus-v1.0.0-beta.3) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sorus-form:** a reject inside run ends the submit Rejected with FormRejectedError; Invalid means run never ran
+* **sorus-machine:** a move asks for exactly the commands its cell lists; Machine.handle's `to` names each state's commands and the `commands` field is removed
+
+### Features
+
+* **sorus-form:** a reject inside run ends the submit Rejected with FormRejectedError; Invalid means run never ran ([2b8eaa2](https://github.com/frondruntime/sorus/commit/2b8eaa22c70c923f2949099001e22c228e816d1e))
+* **sorus-machine:** a move asks for exactly the commands its cell lists; Machine.handle's `to` names each state's commands and the `commands` field is removed ([2b8eaa2](https://github.com/frondruntime/sorus/commit/2b8eaa22c70c923f2949099001e22c228e816d1e))
+* **sorus:** Source.inspect reports ids and dependencyIds ([2b8eaa2](https://github.com/frondruntime/sorus/commit/2b8eaa22c70c923f2949099001e22c228e816d1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @frondruntime/sorus-core bumped from 1.0.0-beta.2 to 1.0.0-beta.3
+  * devDependencies
+    * @frondruntime/sorus-core bumped to 1.0.0-beta.3
+
 ## [1.0.0-beta.2](https://github.com/frondruntime/sorus/compare/sorus-v1.0.0-beta.1...sorus-v1.0.0-beta.2) (2026-12-26)
 
 
