@@ -162,8 +162,10 @@ export const issueOf = (issue: string | AnyIssue): AnyIssue =>
   typeof issue === "string" ? { code: issue, params: noParams } : issue;
 
 /**
- * `submit` or `reveal` found issues. A condition the caller handles: it
- * carries every issue at or below the part, with paths relative to it.
+ * `submit` or `reveal` found the form holding issues, from its own rules or a
+ * `reject` made before the run started, and a run never ran. A condition the
+ * caller handles: it carries every issue
+ * at or below the part, with paths relative to it.
  */
 export class FormInvalidError extends SorusError {
   readonly _tag = "FormInvalidError" as const;
@@ -172,6 +174,33 @@ export class FormInvalidError extends SorusError {
   constructor(issues: ReadonlyArray<AnyPathIssue>) {
     super(
       `sorus-form: the form has ${issues.length} issue${issues.length === 1 ? "" : "s"}: ${issues
+        .slice(0, 5)
+        .map(({ path, code }) => (path.length === 0 ? code : `${path.join(".")}: ${code}`))
+        .join(", ")}`,
+    );
+    this.issues = issues as ReadonlyArray<PathIssue>;
+  }
+
+  override toJSON(): Record<string, unknown> {
+    return { ...super.toJSON(), issues: this.issues };
+  }
+}
+
+/**
+ * A run of `submit(run)` called `reject`, on the form or any part of it, and
+ * then succeeded or failed with `FormInvalidError` or `FormRejectedError`.
+ * A condition the caller handles: it carries every issue of the form when the
+ * run ended, which may be none, since `reject([])` counts too.
+ */
+export class FormRejectedError extends SorusError {
+  readonly _tag = "FormRejectedError" as const;
+  readonly issues: ReadonlyArray<PathIssue>;
+
+  constructor(issues: ReadonlyArray<AnyPathIssue>) {
+    super(
+      `sorus-form: the submit was rejected with ${issues.length} issue${issues.length === 1 ? "" : "s"}${
+        issues.length === 0 ? "" : ": "
+      }${issues
         .slice(0, 5)
         .map(({ path, code }) => (path.length === 0 ? code : `${path.join(".")}: ${code}`))
         .join(", ")}`,
@@ -199,6 +228,7 @@ export class FormSubmittingError extends SorusError {
 declare module "@frondruntime/sorus-core" {
   interface SorusErrorByTag {
     FormInvalidError: FormInvalidError;
+    FormRejectedError: FormRejectedError;
     FormSubmittingError: FormSubmittingError;
   }
 }

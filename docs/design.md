@@ -1930,7 +1930,9 @@ owner tracks its status; a second tracker in the form would be a second
 place to read one fact. The cost: one box per form, one write in the
 update that already ends the hold, and an integer the form compares around
 `run` to see a `reject` inside it; nothing on `read`, `write`, or a
-recompute.
+recompute. That count splits the two refusals (ruling 95): validation's
+issues end the submit `Invalid` with `FormInvalidError` before `run` runs,
+and a `reject` inside `run` ends it `Rejected` with `FormRejectedError`.
 The request a submit runs, its retries, and optimistic updates stay the
 application's: `run` is its Effect, and the kit holds the form around it,
 so a second click starts nothing without 15 lines in every view. Before

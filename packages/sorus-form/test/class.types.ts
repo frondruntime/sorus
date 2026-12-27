@@ -7,7 +7,12 @@
 
 import { Computed, type Read, type Realm, Source } from "@frondruntime/sorus";
 import { Effect, Schema } from "effect";
-import { Form, type FormInvalidError, type FormSubmittingError } from "../src/index.ts";
+import {
+  Form,
+  type FormInvalidError,
+  type FormRejectedError,
+  type FormSubmittingError,
+} from "../src/index.ts";
 
 declare const realm: Realm;
 declare const $last: Computed<number>;
@@ -81,6 +86,14 @@ expectType<
       },
       FormInvalidError | FormSubmittingError
     >
+  >
+>();
+// A run can be rejected: its submit adds FormRejectedError; submit() never runs one.
+const ticketRun = ticket.submit(() => Effect.succeed(1 as const));
+expectType<
+  Equal<
+    typeof ticketRun,
+    Effect.Effect<1, FormInvalidError | FormRejectedError | FormSubmittingError, never>
   >
 >();
 ticket.fields.legs.add();

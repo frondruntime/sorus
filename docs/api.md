@@ -1989,6 +1989,31 @@ there too.
     - Cost: none on a hot path; one `WeakMap` lookup per id when
       inspecting.
 
+95. **A run's rejection is its own outcome and error** (2026-12-27, the
+    owner agreed the beta.3 brief; breaking). `SubmitOutcome` adds
+    `Rejected`, and `submit(run)` fails with a new `FormRejectedError`
+    when `run` called `reject`, on the form or any part of it, even with
+    `[]`, and then succeeded or failed with `FormInvalidError` or
+    `FormRejectedError`. `Invalid` and `FormInvalidError` now mean only
+    that `run` never ran because the form held issues, from its rules or
+    a `reject` still standing from an earlier submit;
+    `submit()` keeps `Effect<Output, FormInvalidError |
+    FormSubmittingError>`. Before, both ends read `Invalid` with
+    `FormInvalidError`, so a caller could not tell "fix the form" from
+    "the server refused" without reading `$issues` (wrong contract,
+    ruling 67: one error answered two conditions the caller handles
+    differently). A `FormInvalidError` or `FormRejectedError` that `run`
+    builds itself with no `reject` call stays `Failure`, as a
+    `FormInvalidError` did, so only the form's own count decides
+    `Rejected`. Alternative: a `reason` field on `FormInvalidError`,
+    rejected because `Effect.catchTag` would then catch both and every
+    handler would branch again. Upgrade: a `switch` over
+    `SubmitOutcome` needs a `Rejected` case, and a caller that caught
+    `FormInvalidError` around `submit(run)` to see a server's refusal
+    catches `FormRejectedError`.
+    - Cost: none on a hot path; the count the submit already compared
+      picks the error.
+
 ## Build slices
 
 Built in order, each with its tests: 0, housekeeping (Effect 4.1.0, the

@@ -33,6 +33,7 @@ import { Computed, type Read, Realm } from "@frondruntime/sorus";
 import {
   Form,
   type FormInvalidError,
+  type FormRejectedError,
   type FormSubmittingError,
   type PathIssue,
 } from "@frondruntime/sorus-form";
@@ -514,9 +515,9 @@ export class OrderTicket extends Form.Class({
    * and the triggers; side, type, and price stay. A rejection lands where its
    * paths point.
    */
-  place(): Effect.Effect<void, FormInvalidError | FormSubmittingError> {
-    // The rejection is placed inside the run, so the submit ends `Invalid`
-    // and fails with the form's issues, as a validation failure does.
+  place(): Effect.Effect<void, FormInvalidError | FormRejectedError | FormSubmittingError> {
+    // The rejection is placed inside the run, so the submit ends `Rejected`
+    // and fails with FormRejectedError, which carries the form's issues.
     return this.submit((terms) =>
       Effect.suspend(() =>
         this.dependencies.placeOrder(
