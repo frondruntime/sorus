@@ -73,6 +73,7 @@ An update writes the boxes; the throw undoes the first write.
 
 - [Why Sorus](./why.md): the principles, their costs, and the packages.
 - [Coming from MobX](./mobx.md): the Sorus call for each MobX one.
+- [Vocabulary](../reference/vocabulary.md): one word per concept, and the rejected ones.
 - [Realms](../state/realms.md): where state lives and when it ends.
 - [Boxes and computed](../state/boxes.md): boxes, computed values, atoms, models.
 - [Schema-checked boxes](../effect/boxes.md): the same calls on Effect Schema.

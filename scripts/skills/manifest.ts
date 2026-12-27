@@ -62,6 +62,7 @@ export const skills: ReadonlyArray<Skill> = [
     references: [
       { file: "why.md", page: "start/why.md" },
       { file: "skills.md", page: "start/skills.md" },
+      { file: "vocabulary.md", page: "reference/vocabulary.md" },
     ],
     neighbors: [
       {
@@ -92,7 +93,7 @@ export const skills: ReadonlyArray<Skill> = [
       { skill: "sorus-testing-and-errors", when: "a test of code on Sorus, or an error to trace" },
       { skill: "sorus-from-mobx", when: "code moving from MobX" },
     ],
-    budget: 128,
+    budget: 130,
     prompts: {
       loads: [
         "Which Sorus module holds the function that reads a value without tracking",
