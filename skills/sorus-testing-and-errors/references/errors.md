@@ -55,7 +55,7 @@ const kindOf = (error: unknown): string => {
   named computed value keeps why it last recomputed, and its errors name it.
 - Follow a computed value to what it read by id: `dependencyIds[i]` is the
   `Source.inspect(x).id` of `dependencies[i]`. An id is the same for the
-  value's life and never given to another value in any realm. `Source.inspect`
+  value's life and never given to another value of the same copy of `sorus`, in any realm. `Source.inspect`
   hands out ids, never the observables, so a tool cannot write a package's
   private box; an id that matches no value the tool holds is such a box.
 - Match an error by `isSorusError`, never by `instanceof`, which fails across

@@ -8,7 +8,7 @@ Sections: Install, React, Answers, Errors.
 ## Install
 
 Every package installs with `@next`: `latest` names an older line, which
-the peer range `^1.0.0-beta.1` does not accept. `sorus-form-react` adds the
+the beta packages' peer ranges do not accept. `sorus-form-react` adds the
 hooks, with React 19 or later as a peer dependency.
 
 ```bash

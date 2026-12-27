@@ -87,10 +87,10 @@ mind while writing code.
       `this.submit(run)`, or `useSubmit(form, run)` in React: it fails with
       `FormInvalidError` after showing the issues, holds `$isSubmitting`
       until `run` ends, and refuses a second submit. A server's refusal is
-      `form.reject(issues)` inside `run`: the submit ends `Rejected`, and
-      the issue stands (the same input resubmits `Invalid`) until a change
-      or `clearIssues()`. An error a retry may clear, such as a rate limit,
-      is `run`'s own failure. Read it from `form.$submitOutcome`.
+      `form.reject(issues)` inside `run`: the submit ends `Rejected`
+      (`Failure` if `run` then fails another way), and the issue stands
+      (the same input resubmits `Invalid`) until a change or `clearIssues()`.
+      An error a retry may clear, such as a rate limit, is `run`'s own failure. Read it from `form.$submitOutcome`.
     - A saved record's inputs go to `make`, from a static method when
       computed from the dependencies. Take a refetched record with
       `form.reset(form.encode(saved), { keepDirty: true })`; a `$initial`
