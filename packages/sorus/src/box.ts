@@ -106,11 +106,20 @@ export interface ValueOptions<Value> {
  * reports its last run.
  */
 export interface Inspection {
+  /**
+   * A number for this value, the same on every inspection for the value's
+   * life and never given to another value, in any realm. A tool matches ids
+   * against values it holds; an id it matches to nothing is an input it was
+   * not handed, such as a package's private box.
+   */
+  readonly id: number;
   readonly name: string | undefined;
   /** The name of the realm that made the value, from `Realm.make({ name })`. */
   readonly realm: string | undefined;
   /** An unnamed dependency is `"<anonymous>"`. */
   readonly dependencies: ReadonlyArray<string>;
+  /** The ids of `dependencies`, in the same order. */
+  readonly dependencyIds: ReadonlyArray<number>;
   readonly observers: number;
   /** Why a named computed value last recomputed; `undefined` for anything else. */
   readonly lastReason: string | undefined;
@@ -126,6 +135,24 @@ export interface Inspection {
  * observable, and so a decoded row, costs nothing here.
  */
 export const names = new WeakMap<Source, string>();
+
+/**
+ * Ids, by graph node, given on the first inspection rather than at creation,
+ * so making a value pays nothing for them. One counter for every realm, so
+ * an id is never given twice.
+ */
+const ids = new WeakMap<Source, number>();
+let lastId = 0;
+
+/** A graph node's id for `Source.inspect`, given the first time it is asked. */
+export const idOf = (source: Source): number => {
+  let id = ids.get(source);
+  if (id === undefined) {
+    id = ++lastId;
+    ids.set(source, id);
+  }
+  return id;
+};
 
 export const nameOf = (source: Source): string => names.get(source) ?? "<anonymous>";
 
@@ -737,21 +764,26 @@ export const nameOfNode = (node: CoreNode): string | undefined => {
   return kind === "watch" || kind === "reaction" ? node.label : undefined;
 };
 
-/** A value's name, its realm's name, what it last read, how many observe it, and why it last recomputed. */
+/** A value's id and name, its realm's name, what it last read and their ids, how many observe it, and why it last recomputed. */
 export const inspect = (observable: Box<unknown> | Computed<unknown> | Atom): Inspection => {
   const node = sourceNode("Source.inspect", observable);
   let dependencies: ReadonlyArray<string> = [];
+  let dependencyIds: ReadonlyArray<number> = [];
   let reason: string | undefined;
   if (isDerived(node)) {
-    dependencies = dependenciesOf(node).map(nameOf);
+    const sources = dependenciesOf(node);
+    dependencies = sources.map(nameOf);
+    dependencyIds = sources.map(idOf);
     if (names.has(node) && hasRun(node)) {
       reason = explain(lastReason(node) ?? null);
     }
   }
   return {
+    id: idOf(node),
     name: names.get(node),
     realm: realmOf(observable).name,
     dependencies,
+    dependencyIds,
     observers: observerCount(node),
     lastReason: reason,
     stages:

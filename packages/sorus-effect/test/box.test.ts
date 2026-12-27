@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Schema } from "effect";
-import { Box, Computed, Model, type Read, Realm } from "../src/index.ts";
+import { Box, Computed, Model, type Read, Realm, Source } from "../src/index.ts";
 import { expectRealmAtRest } from "./rest.ts";
 
 /**
@@ -232,5 +232,25 @@ describe("a schema box given an outer draft", () => {
     expect([outer.row.n, checked.row.n]).toEqual([0, 0]);
     expectRealmAtRest(realm);
     Realm.dispose(realm);
+  });
+});
+
+describe("Source.inspect ids on schema boxes", () => {
+  test("a computed value's dependencyIds name the schema box and the model's box field it read", () => {
+    class Quote extends Model.Schema<Quote>("Quote")({
+      $price: Model.boxField(Schema.Number),
+    }) {}
+    const quote = Model.decode(realm, Quote)({ price: 2 });
+    const $count = Box.schema(realm, Schema.Number, 3);
+    const $total = Computed.make(realm, (read) => read(quote.$price) * read($count));
+    Realm.untracked(realm, (read) => read($total));
+    Realm.update(realm, (_read, write) => {
+      write($count, 4);
+    });
+    Realm.untracked(realm, (read) => read($total));
+    expect(Source.inspect($total).dependencyIds).toEqual([
+      Source.inspect(quote.$price).id,
+      Source.inspect($count).id,
+    ]);
   });
 });

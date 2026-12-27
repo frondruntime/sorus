@@ -23,6 +23,11 @@ Every error Sorus throws is a `SorusError`, told apart by its `_tag`.
   to the caller.
 - Name what gets debugged with `{ name }` on a box or a computed value: a
   named computed value keeps why it last recomputed, and its errors name it.
+- Follow a computed value to what it read by id: `dependencyIds[i]` is the
+  `Source.inspect(x).id` of `dependencies[i]`. An id is the same for the
+  value's life and never given to another value in any realm. `Source.inspect`
+  hands out ids, never the observables, so a tool cannot write a package's
+  private box; an id that matches no value the tool holds is such a box.
 - Match an error by `isSorusError`, never by `instanceof`, which fails across
   two copies of Sorus, or by message text, which changes with the API.
 
@@ -30,7 +35,7 @@ Every error Sorus throws is a `SorusError`, told apart by its `_tag`.
 
 | Call | Answers |
 | --- | --- |
-| `Source.inspect($x)` | `{ name, realm, dependencies, observers, lastReason, stages }`, one level deep. `lastReason` is `undefined` unless the value is a named computed value that has run. |
+| `Source.inspect($x)` | `{ id, name, realm, dependencies, dependencyIds, observers, lastReason, stages }`, one level deep. `lastReason` is `undefined` unless the value is a named computed value that has run. |
 | `isSorusError(error, tag?)` | Whether `error` is a `SorusError`; with `tag`, whether it is that error, narrowed to its class. |
 
 ## With Effect

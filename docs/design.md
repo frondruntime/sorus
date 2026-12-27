@@ -858,7 +858,12 @@ structured logger records more than `{}`.
 ## Inspection
 
 `Source.inspect($x)` takes a box, a computed value, or an atom and returns
-`{ name, realm, dependencies, observers, lastReason }`.
+`{ id, name, realm, dependencies, dependencyIds, observers, lastReason, stages }`.
+
+- `id` is a number for the graph node behind the value, the same for the
+  value's life and never given twice: one counter serves every realm. A
+  `WeakMap` holds it, written on the first inspection, so making a value,
+  reading it, and writing it pay nothing for ids.
 
 - `name` is the `name` option the observable was made with; an unnamed
   dependency is reported as `"<anonymous>"`.
@@ -867,6 +872,11 @@ structured logger records more than `{}`.
   compares it: realms are told apart by identity.
 - `dependencies` are what the last run read, each once, in read order.
   Inspecting runs nothing, so a stale value reports its last run.
+- `dependencyIds` are the ids of `dependencies`, in the same order. Inspect
+  reports ids, never the observables: a reference would let any holder of
+  a computed value write the private boxes it reads, such as a form's
+  outcome box. A tool matches an id against the values it holds, and an id
+  it matches to nothing is an input it was not handed.
 - `observers` is the observer count.
 - `lastReason` says why a named computed value last recomputed: the first
   run, or which source changed. Anything else reports `undefined`.

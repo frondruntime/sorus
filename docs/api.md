@@ -1966,6 +1966,29 @@ there too.
     - Cost: none on a hot path. The interruption fix adds one closure
       flag read when a command ends; `Machine.check` runs only when called.
 
+94. **`Source.inspect` reports ids** (2026-12-27, the owner agreed the
+    beta.3 brief). `Source.inspect(x)` adds `id`, a number for the
+    value's graph node, and `dependencyIds`, the ids of `dependencies` in
+    the same order. A debugger could not tell which box a computed value
+    read, since an unnamed dependency is `"<anonymous>"` and two names may
+    repeat (missing capability, ruling 67). An id is the same for the
+    value's life and never given twice: one counter serves every realm,
+    so an id from one realm never matches a value of another (test 2).
+    Inspect hands out ids, never the observables, since a reference would
+    let any holder of a computed value write the private boxes it reads,
+    such as a form's outcome box (test 1); a tool matches ids against the
+    values it already holds. Alternative: return the dependencies
+    themselves, rejected for that reason. Decisions taken:
+    - (a) The id is written on the first inspection, in a `WeakMap`, not
+      at creation, so making a value, `read`, and `write` pay nothing
+      (test 6 of ruling 71). Alternative: a field on every graph node,
+      which costs every node a slot for a tool's question.
+    - (b) A counter per realm was the alternative, rejected because ids
+      from two realms would then collide in a tool that watches both
+      (test 2).
+    - Cost: none on a hot path; one `WeakMap` lookup per id when
+      inspecting.
+
 ## Build slices
 
 Built in order, each with its tests: 0, housekeeping (Effect 4.1.0, the

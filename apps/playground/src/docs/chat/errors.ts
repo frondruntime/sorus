@@ -12,8 +12,9 @@ const inspectCanSend = () => {
   );
   typeText("hi");
   const inspected = Source.inspect($canSend);
-  // { name: "canSend", realm: "app", dependencies: ["composer", "connection"],
-  //   observers: 1, lastReason: "composer changed", stages: [] }
+  // { id: 7, name: "canSend", realm: "app", dependencies: ["composer", "connection"],
+  //   dependencyIds: [3, 5], observers: 1, lastReason: "composer changed", stages: [] }
+  // dependencyIds[0] === Source.inspect($composer).id
   stop();
   return inspected;
 };

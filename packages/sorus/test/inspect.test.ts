@@ -12,9 +12,11 @@ describe("Sorus.inspect", () => {
     const realm = Realm.make();
     const $price = Box.make(realm, 2, { name: "price" });
     expect(Source.inspect($price)).toEqual({
+      id: expect.any(Number),
       name: "price",
       realm: undefined,
       dependencies: [],
+      dependencyIds: [],
       observers: 0,
       lastReason: undefined,
       stages: [],
@@ -130,9 +132,11 @@ describe("Sorus.inspect", () => {
       write($price, 0);
     });
     expect(Source.inspect($total)).toEqual({
+      id: expect.any(Number),
       name: "total",
       realm: undefined,
       dependencies: ["price"],
+      dependencyIds: expect.any(Array),
       observers: 0,
       lastReason: "the first run",
       stages: [],
@@ -166,9 +170,11 @@ describe("Sorus.inspect", () => {
     const $three = $times(3);
     Realm.untracked(realm, (read) => read($three));
     expect(Source.inspect($three)).toEqual({
+      id: expect.any(Number),
       name: "times",
       realm: undefined,
       dependencies: ["rate"],
+      dependencyIds: expect.any(Array),
       observers: 0,
       lastReason: "the first run",
       stages: [],
@@ -179,9 +185,11 @@ describe("Sorus.inspect", () => {
     const realm = Realm.make();
     const outside = Atom.make(realm);
     expect(Source.inspect(outside)).toEqual({
+      id: expect.any(Number),
       name: undefined,
       realm: undefined,
       dependencies: [],
+      dependencyIds: [],
       observers: 0,
       lastReason: undefined,
       stages: [],
@@ -229,5 +237,85 @@ describe("Sorus.inspect", () => {
     expect(() => Source.inspect({} as never)).toThrow(
       "sorus: Source.inspect needs a box, a computed value, or an atom",
     );
+  });
+});
+
+describe("Source.inspect ids", () => {
+  test("each value has a number id, the same on every inspection", () => {
+    const realm = Realm.make();
+    const $price = Box.make(realm, 2);
+    const $double = Computed.make(realm, (read) => read($price) * 2);
+    const atom = Atom.make(realm);
+    const ids = [$price, $double, atom].map((value) => Source.inspect(value).id);
+    expect(ids.every((id) => Number.isInteger(id) && id > 0)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+    expect([$price, $double, atom].map((value) => Source.inspect(value).id)).toEqual(ids);
+  });
+
+  test("an id stays through writes, recomputes, and a stop of every observer", () => {
+    const realm = Realm.make();
+    const $price = Box.make(realm, 2);
+    const $double = Computed.make(realm, (read) => read($price) * 2);
+    const before = [Source.inspect($price).id, Source.inspect($double).id];
+    const stop = Realm.autorun(realm, (read) => {
+      read($double);
+    });
+    Realm.update(realm, (_read, write) => {
+      write($price, 3);
+    });
+    stop();
+    expect([Source.inspect($price).id, Source.inspect($double).id]).toEqual(before);
+  });
+
+  test("an id is never given twice, across realms too", () => {
+    const first = Realm.make();
+    const second = Realm.make();
+    const ids = new Set<number>();
+    for (let index = 0; index < 50; index++) {
+      ids.add(Source.inspect(Box.make(first, index)).id);
+      ids.add(Source.inspect(Box.make(second, index)).id);
+    }
+    expect(ids.size).toBe(100);
+  });
+
+  test("dependencyIds are the ids of what the last run read, in the order of dependencies", () => {
+    const realm = Realm.make();
+    const $price = Box.make(realm, 2, { name: "price" });
+    const $count = Box.make(realm, 3);
+    const $total = Computed.make(realm, (read) => read($price) * read($count) + read($price), {
+      name: "total",
+    });
+    const $label = Computed.make(realm, (read) => `${read($total)}`);
+    Realm.untracked(realm, (read) => read($label));
+    const total = Source.inspect($total);
+    expect(total.dependencies).toEqual(["price", "<anonymous>"]);
+    expect(total.dependencyIds).toEqual([Source.inspect($price).id, Source.inspect($count).id]);
+    expect(Source.inspect($label).dependencyIds).toEqual([total.id]);
+  });
+
+  test("a box, an atom, and a computed value that never ran report no dependencyIds", () => {
+    const realm = Realm.make();
+    const $price = Box.make(realm, 2);
+    const $double = Computed.make(realm, (read) => read($price) * 2);
+    expect(Source.inspect($price).dependencyIds).toEqual([]);
+    expect(Source.inspect(Atom.make(realm)).dependencyIds).toEqual([]);
+    expect(Source.inspect($double).dependencyIds).toEqual([]);
+  });
+
+  test("a dependency a caller does not hold still reports an id, and inspecting runs nothing", () => {
+    const realm = Realm.make();
+    let runs = 0;
+    const $total = (() => {
+      const $hidden = Box.make(realm, 2);
+      return Computed.make(realm, (read) => {
+        runs++;
+        return read($hidden) + 1;
+      });
+    })();
+    Realm.untracked(realm, (read) => read($total));
+    const [hidden] = Source.inspect($total).dependencyIds;
+    expect(Number.isInteger(hidden)).toBe(true);
+    expect(hidden).not.toBe(Source.inspect($total).id);
+    expect(runs).toBe(1);
   });
 });
